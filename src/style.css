@@ -99,7 +99,7 @@ button:focus-visible, input:focus-visible { outline: 4px solid #ffba43; outline-
 .pet-art {
   display: block;
   aspect-ratio: 1;
-  background-image: url('/fangzi/pets/zhuque-evolution.webp');
+  background-image: var(--pet-image);
   background-position: calc(var(--pet-column) * 50%) calc(var(--pet-row) * 100%);
   background-repeat: no-repeat;
   background-size: 300% 200%;
@@ -128,6 +128,19 @@ button:focus-visible, input:focus-visible { outline: 4px solid #ffba43; outline-
   top: 22px;
   border: 2px dashed rgba(255, 209, 102, .4);
   border-radius: 50%;
+}
+
+.pet-view--large[data-pet-species="qinglong"] {
+  background:
+    radial-gradient(circle at 24% 18%, rgba(231, 173, 69, .28), transparent 30%),
+    linear-gradient(150deg, #173d4c 0%, #246c70 58%, #68a9c6 120%);
+}
+
+.pet-view--large[data-pet-species="qinglong"]::before {
+  width: 230px;
+  height: 230px;
+  border: 12px double rgba(160, 224, 221, .34);
+  animation: cloud-ring 12s linear infinite;
 }
 
 .pet-view--large .pet-art {
@@ -263,7 +276,32 @@ button:focus-visible, input:focus-visible { outline: 4px solid #ffba43; outline-
 
 .pet-view[data-pet-stage="egg"] .pet-art { animation: pet-breathe 2.8s ease-in-out infinite; }
 .pet-view[data-pet-stage="cracked-egg"] .pet-art { animation: pet-wobble 2.4s ease-in-out infinite; }
+.pet-view[data-pet-stage="dragon-orb"] .pet-art { animation: pet-breathe 2.8s ease-in-out infinite; }
+.pet-view[data-pet-stage="cracked-dragon-orb"] .pet-art { animation: pet-wobble 2.4s ease-in-out infinite; }
 .pet-view.pet-view--avatar .pet-art { animation: none; }
+
+.pet-view[data-pet-species="qinglong"] .pet-kicker { color: #8dd8d1; }
+.pet-view[data-pet-species="qinglong"] .pet-message { color: #bceee8; }
+.pet-view--compact[data-pet-species="qinglong"] { border-color: #367f83; background: rgba(229, 247, 245, .82); }
+.pet-view--compact[data-pet-species="qinglong"] .pet-kicker { color: #2f8f83; }
+.pet-view--compact[data-pet-species="qinglong"] .pet-message { color: #416f72; }
+.pet-view[data-pet-species="qinglong"] .pet-progress i { background: linear-gradient(90deg, #68a9c6, #2f8f83, #e7ad45); }
+
+.zhuque-legacy-badge {
+  position: absolute;
+  z-index: 3;
+  top: 14px;
+  right: -10px;
+  padding: 8px 11px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #ffe5c2;
+  color: #71382b;
+  font-size: .75rem;
+  font-weight: 900;
+  box-shadow: 3px 4px 0 var(--ink);
+  transform: rotate(3deg);
+}
 
 .home-actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
 .primary-button, .secondary-button, .sound-button, .text-button, .icon-button {
@@ -298,6 +336,29 @@ button:focus-visible, input:focus-visible { outline: 4px solid #ffba43; outline-
 .map-header h1 { font-size: clamp(38px, 6vw, 62px); }
 .icon-button { width: 48px; height: 48px; border: 2px solid var(--ink); border-radius: 15px; background: var(--paper); color: var(--ink); font-size: 22px; font-weight: 900; box-shadow: 3px 4px 0 rgba(23,54,43,.18); }
 .star-counter { padding: 10px 14px; border-radius: 999px; background: var(--paper); font-weight: 900; box-shadow: 0 6px 16px rgba(23,54,43,.1); }
+.chapter-switcher {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 18px;
+}
+.chapter-button {
+  display: grid;
+  gap: 3px;
+  min-height: 76px;
+  padding: 12px 16px;
+  border: 2px solid rgba(23, 54, 43, .38);
+  border-radius: 18px 15px 20px 16px;
+  background: rgba(255, 249, 232, .7);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.chapter-button span { color: var(--muted); font-size: .72rem; font-weight: 900; letter-spacing: .1em; }
+.chapter-button strong { font-size: 1rem; }
+.chapter-button[aria-pressed="true"] { border: 3px solid var(--ink); background: var(--sun); box-shadow: 4px 5px 0 var(--ink); transform: translateY(-2px); }
+.chapter-button[data-chapter="qinglong"][aria-pressed="true"] { background: #bfe6e1; }
+.chapter-button:disabled { cursor: not-allowed; filter: grayscale(.3); opacity: .58; }
 .world-list { display: grid; gap: 30px; }
 .world-card { position: relative; padding: clamp(20px, 4vw, 34px); border: 3px solid var(--ink); border-radius: 30px 24px 34px 26px; background: color-mix(in srgb, var(--world-color) 13%, white); box-shadow: var(--shadow); overflow: hidden; }
 .world-card::before { content: ""; position: absolute; width: 190px; height: 190px; right: -70px; top: -90px; border: 25px solid color-mix(in srgb, var(--world-color) 30%, transparent); border-radius: 50%; }
@@ -355,6 +416,23 @@ button:focus-visible, input:focus-visible { outline: 4px solid #ffba43; outline-
 .result-animal { margin: 24px 0 4px; font-size: 84px; filter: drop-shadow(5px 7px 0 rgba(23,54,43,.14)); }
 .result-stars { color: #e99a17; font-size: clamp(34px, 7vw, 54px); letter-spacing: 8px; }
 .result-message { color: var(--muted); font-size: 1.05rem; }
+.chapter-unlock {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1px 10px;
+  width: min(100%, 560px);
+  margin: 8px 0 12px;
+  padding: 13px 16px;
+  border: 3px solid #245b78;
+  border-radius: 20px 16px 22px 17px;
+  background: linear-gradient(120deg, #dff5f1, #d9ecf6);
+  color: #245b78;
+  box-shadow: 5px 6px 0 rgba(36, 91, 120, .22);
+  text-align: left;
+}
+.chapter-unlock > span { grid-row: 1 / 3; align-self: center; font-size: 34px; }
+.chapter-unlock strong, .chapter-unlock small { display: block; }
+.chapter-unlock small { color: #416f72; font-weight: 800; }
 .pet-result { width: min(100%, 560px); margin: 10px 0 4px; }
 .pet-result > strong { display: block; color: var(--berry); font-size: 1.15rem; }
 .pet-result .pet-view--compact { margin: 10px 0 0; text-align: left; }
@@ -376,6 +454,7 @@ button:focus-visible, input:focus-visible { outline: 4px solid #ffba43; outline-
   48% { filter: brightness(1.18) drop-shadow(0 0 18px rgba(255, 184, 61, .86)); transform: translateY(-8px) scale(1.08); }
   100% { filter: brightness(1) drop-shadow(0 0 0 rgba(255, 184, 61, 0)); transform: translateY(0) scale(1); }
 }
+@keyframes cloud-ring { to { transform: rotate(360deg); } }
 
 @media (max-width: 760px) {
   .home-screen { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 24px; }
@@ -388,6 +467,7 @@ button:focus-visible, input:focus-visible { outline: 4px solid #ffba43; outline-
 @media (max-width: 430px) {
   .screen { padding-inline: 14px; }
   .map-header { gap: 9px; }.map-header .eyebrow { display: none; }.map-header h1 { font-size: 34px; }.star-counter { padding: 8px 9px; }
+  .chapter-switcher { gap: 7px; }.chapter-button { min-height: 70px; padding: 9px 10px; }.chapter-button strong { font-size: .82rem; }
   .pet-view--large { min-height: 0; padding: 18px 18px 27px; }.pet-view--large .pet-art { width: min(78vw, 235px); }.pet-view--large .pet-copy { margin-top: 10px; }.pet-world-marks { right: 10px; left: 10px; }
   .pet-view--compact { grid-template-columns: 72px minmax(0, 1fr); gap: 11px; padding: 10px 11px; }.pet-view--compact .pet-art { width: 72px; }.pet-view--compact .pet-copy { grid-template-columns: 1fr; gap: 2px; }.pet-view--compact .pet-name { font-size: 1.25rem; }.pet-view--compact .pet-levels { justify-self: start; }.pet-view--compact .pet-message, .pet-view--compact .pet-progress { grid-column: 1; }.pet-view--compact .pet-message { font-size: .76rem; }
   .world-heading { grid-template-columns: auto 1fr; }.world-number { grid-column: 1 / -1; width: fit-content; }.world-animal { font-size: 42px; }

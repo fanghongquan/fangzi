@@ -10,6 +10,21 @@ function completePinyinLevel(levelId: number): void {
   }
 }
 
+function completeLevel(levelId: number): void {
+  for (const task of levels[levelId - 1]?.tasks ?? []) {
+    if (task.mode === "pinyin") {
+      for (const key of task.answer) {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+      }
+      continue;
+    }
+
+    const input = document.querySelector<HTMLInputElement>("[data-hanzi-input]")!;
+    input.value = task.hanzi;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+}
+
 describe("中文打字大冒险页面", () => {
   let app: TypingApp;
 
@@ -35,12 +50,59 @@ describe("中文打字大冒险页面", () => {
     expect(document.querySelector(".home-screen [data-pet-stage='egg']")).not.toBeNull();
   });
 
-  it("地图包含五个世界和三十关，未解锁关卡不可点击", () => {
+  it("新进度只显示朱雀篇三十关，青龙篇尚未解锁", () => {
     app.renderMap();
     expect(document.querySelectorAll("[data-world]")).toHaveLength(5);
     expect(document.querySelectorAll("[data-level]")).toHaveLength(30);
+    expect(document.querySelector<HTMLButtonElement>("[data-chapter='zhuque']")?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector<HTMLButtonElement>("[data-chapter='qinglong']")?.disabled).toBe(true);
     expect(document.querySelector<HTMLButtonElement>("[data-level='1']")?.disabled).toBe(false);
     expect(document.querySelector<HTMLButtonElement>("[data-level='2']")?.disabled).toBe(true);
+  });
+
+  it("完成朱雀篇的旧存档直接打开青龙篇和第31关", () => {
+    app.destroy();
+    window.localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({
+        version: 1,
+        unlockedLevel: 30,
+        levels: { "30": { stars: 2, accuracy: 92 } },
+        sound: true,
+        recentLevel: 30,
+      }),
+    );
+    app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
+    app.renderMap();
+
+    expect(document.querySelector<HTMLButtonElement>("[data-chapter='qinglong']")?.disabled).toBe(false);
+    expect(document.querySelector<HTMLButtonElement>("[data-chapter='qinglong']")?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector("[data-pet-species='qinglong'][data-pet-stage='dragon-orb']")).not.toBeNull();
+    expect(document.querySelectorAll("[data-level]")).toHaveLength(30);
+    expect(document.querySelector<HTMLButtonElement>("[data-level='31']")?.disabled).toBe(false);
+    expect(document.querySelector("[data-level='30']")).toBeNull();
+  });
+
+  it("已解锁时可以在青龙篇和朱雀篇之间切换", () => {
+    app.destroy();
+    window.localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({
+        version: 1,
+        unlockedLevel: 31,
+        levels: { "30": { stars: 2, accuracy: 92 } },
+        sound: true,
+        recentLevel: 31,
+      }),
+    );
+    app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
+    app.renderMap();
+
+    document.querySelector<HTMLButtonElement>("[data-chapter='zhuque']")?.click();
+
+    expect(document.querySelector("[data-level='1']")).not.toBeNull();
+    expect(document.querySelector("[data-level='31']")).toBeNull();
+    expect(document.querySelector("[data-pet-species='zhuque']")).not.toBeNull();
   });
 
   it("新进度在地图展示灵蛋紧凑卡", () => {
@@ -60,6 +122,14 @@ describe("中文打字大冒险页面", () => {
   it("新进度在游戏标题展示当前灵蛋头像", () => {
     app.startLevel(1);
     expect(document.querySelector(".play-screen .level-heading [role='img'][aria-label='当前宠物：灵蛋']")).not.toBeNull();
+  });
+
+  it("朱雀关卡显示朱雀，青龙关卡显示青龙", () => {
+    app.startLevel(1);
+    expect(document.querySelector(".play-screen [data-pet-species='zhuque']")).not.toBeNull();
+
+    app.startLevel(31);
+    expect(document.querySelector(".play-screen [data-pet-species='qinglong'][data-pet-stage='dragon-orb']")).not.toBeNull();
   });
 
   it("手机和平板可以点按屏幕键盘完成拼音输入", () => {
@@ -140,6 +210,38 @@ describe("中文打字大冒险页面", () => {
         JSON.parse(window.localStorage.getItem("hanzi-adventure-progress") ?? "{}").levels ?? {},
       ),
     ).toHaveLength(1);
+  });
+
+  it("首次通关第31关增加青龙成长值", () => {
+    app.startLevel(31);
+    completePinyinLevel(31);
+
+    expect(document.querySelector(".pet-result [data-pet-species='qinglong']")).not.toBeNull();
+    expect(document.querySelector(".pet-result")?.textContent).toContain("青龙成长值 +1");
+    expect(
+      JSON.parse(window.localStorage.getItem("hanzi-adventure-progress") ?? "{}").levels?.["31"],
+    ).toEqual({ stars: 3, accuracy: 100 });
+  });
+
+  it("完成第30关时提示青龙篇开启并可进入下一关", () => {
+    app.destroy();
+    window.localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({
+        version: 1,
+        unlockedLevel: 30,
+        levels: {},
+        sound: true,
+        recentLevel: 29,
+      }),
+    );
+    app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
+
+    app.startLevel(30);
+    completeLevel(30);
+
+    expect(document.body.textContent).toContain("新的篇章已开启：青龙云海");
+    expect(document.querySelector<HTMLButtonElement>("[data-action='next']")).not.toBeNull();
   });
 
   it("中文输入法组合期间不误判，候选字上屏后完成任务", () => {

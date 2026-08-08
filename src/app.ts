@@ -11,7 +11,7 @@ import {
 } from "./core/progress";
 import { calculateAccuracy, canPass, starsForAccuracy } from "./core/scoring";
 import { getLevel, getWorld, levels, worlds } from "./data/levels";
-import type { Level, Progress, TypingTask } from "./types";
+import type { Level, Progress, TypingTask, World } from "./types";
 import { renderPetView } from "./ui/pet-view";
 
 const STORAGE_KEY = "hanzi-adventure-progress";
@@ -52,6 +52,17 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     storageAvailable = false;
   }
 
+  type ChapterId = World["chapter"];
+  let selectedChapter: ChapterId = progress.unlockedLevel >= 31 ? "qinglong" : "zhuque";
+
+  function isQinglongUnlocked(): boolean {
+    return progress.unlockedLevel >= 31;
+  }
+
+  function speciesForLevel(levelId: number): ChapterId {
+    return levelId >= 31 ? "qinglong" : "zhuque";
+  }
+
   function saveProgress(): void {
     try {
       storage.setItem(STORAGE_KEY, serializeProgress(progress));
@@ -73,25 +84,27 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     resetPageScroll();
     currentLevel = undefined;
     const hasProgress = progress.unlockedLevel > 1 || Object.keys(progress.levels).length > 0;
-    const pet = getPetState(progress);
+    const homeSpecies: ChapterId = isQinglongUnlocked() ? "qinglong" : "zhuque";
+    const pet = getPetState(progress, homeSpecies);
+    const homeMarks = worlds
+      .filter((world) => world.chapter === homeSpecies)
+      .map((world) => `<span title="${escapeHtml(world.name)}">${world.animal}</span>`)
+      .join("");
     root.innerHTML = `
       <section class="screen home-screen">
         <div class="leaf leaf-a" aria-hidden="true">🍃</div>
         <div class="leaf leaf-b" aria-hidden="true">🌿</div>
         <header class="home-hero">
           <div class="brand-stamp" aria-hidden="true"><span>🐼</span></div>
-          <p class="eyebrow">一年级 · 拼音与汉字</p>
+          <p class="eyebrow">${homeSpecies === "qinglong" ? "第二篇章 · 青龙觉醒" : "一年级 · 拼音与汉字"}</p>
           <h1>中文打字<br><em>大冒险</em></h1>
           <p class="home-copy">和动物伙伴一起认识汉字、找到拼音字母</p>
         </header>
         <aside class="pet-den">
           ${renderPetView(pet, "large")}
+          ${homeSpecies === "qinglong" ? '<div class="zhuque-legacy-badge" aria-label="朱雀篇已经完成">朱雀已觉醒 <span aria-hidden="true">🔥</span></div>' : ""}
           <div class="pet-world-marks" aria-label="五个冒险世界">
-            <span title="森林世界">🌲</span>
-            <span title="海洋世界">🌊</span>
-            <span title="天空世界">☁️</span>
-            <span title="冰雪世界">❄️</span>
-            <span title="太空世界">🚀</span>
+            ${homeMarks}
           </div>
         </aside>
         <div class="home-actions">
@@ -113,8 +126,9 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
   function renderMap(): void {
     resetPageScroll();
     currentLevel = undefined;
-    const current = getPetState(progress);
-    const worldMarkup = worlds
+    const current = getPetState(progress, selectedChapter);
+    const chapterWorlds = worlds.filter((world) => world.chapter === selectedChapter);
+    const worldMarkup = chapterWorlds
       .map((world, worldIndex) => {
         const worldLevels = levels.filter((level) => level.worldId === world.id);
         const unlocked = worldLevels.some((level) => level.id <= progress.unlockedLevel);
@@ -154,6 +168,14 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
           <div><p class="eyebrow">我的探险路线</p><h1>选择一关</h1></div>
           <div class="star-counter" aria-label="已经收集${totalStars()}颗星">⭐ ${totalStars()}</div>
         </header>
+        <nav class="chapter-switcher" aria-label="选择冒险篇章">
+          <button class="chapter-button" data-chapter="zhuque" aria-pressed="${selectedChapter === "zhuque"}">
+            <span>第一篇章</span><strong>朱雀 · 百鸟朝阳</strong>
+          </button>
+          <button class="chapter-button" data-chapter="qinglong" aria-pressed="${selectedChapter === "qinglong"}" ${isQinglongUnlocked() ? "" : "disabled"}>
+            <span>第二篇章</span><strong>${isQinglongUnlocked() ? "青龙 · 云海觉醒" : "🔒 完成第30关后开启"}</strong>
+          </button>
+        </nav>
         ${renderPetView(current, "compact")}
         <div class="world-list">${worldMarkup}</div>
       </section>
@@ -218,7 +240,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     const typed = task.mode === "pinyin" ? task.answer.slice(0, letterIndex) : "";
     const remaining = task.mode === "pinyin" ? task.answer.slice(letterIndex) : "";
     const accuracy = calculateAccuracy(correctInputs, totalInputs);
-    const pet = getPetState(progress);
+    const pet = getPetState(progress, speciesForLevel(level.id));
 
     root.innerHTML = `
       <section class="screen play-screen" style="--world-color:${world?.color ?? "#4e9a64"}">
@@ -338,21 +360,30 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     const stars = starsForAccuracy(accuracy);
     const passed = canPass(accuracy);
     const elapsedSeconds = Math.max(1, Math.round((performance.now() - levelStartedAt) / 1000));
-    const beforePet = getPetState(progress);
+    const petSpecies = speciesForLevel(level.id);
+    const beforePet = getPetState(progress, petSpecies);
+    const unlockedBefore = progress.unlockedLevel;
     if (passed) {
       progress = recordLevelResult(progress, level.id, stars, accuracy);
       saveProgress();
     }
-    const afterPet = getPetState(progress);
+    const afterPet = getPetState(progress, petSpecies);
     const evolved = passed && beforePet.stage.id !== afterPet.stage.id;
     const gainedGrowth = passed && afterPet.completedLevels > beforePet.completedLevels;
+    const newChapterUnlocked =
+      passed && level.id === 30 && unlockedBefore < 31 && progress.unlockedLevel >= 31;
+    if (newChapterUnlocked) selectedChapter = "qinglong";
     const petResultMessage = evolved
-      ? "宠物进化！"
+      ? petSpecies === "qinglong"
+        ? "青龙进化！"
+        : "宠物进化！"
       : gainedGrowth
-        ? "成长值 +1"
+        ? petSpecies === "qinglong"
+          ? "青龙成长值 +1"
+          : "成长值 +1"
         : passed
           ? "本关已经通关过"
-          : "宠物等待你再次挑战";
+          : `${petSpecies === "qinglong" ? "青龙" : "宠物"}等待你再次挑战`;
     resetPageScroll();
     const world = getWorld(level.worldId);
     root.innerHTML = `
@@ -363,6 +394,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
         <div class="result-animal" aria-hidden="true">${world?.animal ?? "🐼"}</div>
         <div class="result-stars" aria-label="获得${stars}颗星">${"★".repeat(stars)}${"☆".repeat(3 - stars)}</div>
         <p class="result-message">${passed ? "你认真地完成了这一段旅程！" : "慢一点、看清拼音，就会越来越熟练。"}</p>
+        ${newChapterUnlocked ? '<p class="chapter-unlock"><span aria-hidden="true">🐉</span><strong>新的篇章已开启：青龙云海</strong><small>下一关将获得青龙珠</small></p>' : ""}
         <div class="pet-result ${evolved ? "pet-evolution" : ""}">
           <strong>${petResultMessage}</strong>
           ${renderPetView(afterPet, "compact")}
@@ -409,6 +441,13 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     if (!target || target.hasAttribute("disabled")) return;
     if (target.dataset.key) {
       handlePinyinKey(target.dataset.key);
+      return;
+    }
+    const chapter = target.dataset.chapter as ChapterId | undefined;
+    if (chapter) {
+      if (chapter === "qinglong" && !isQinglongUnlocked()) return;
+      selectedChapter = chapter;
+      renderMap();
       return;
     }
     const levelId = Number(target.dataset.level);
