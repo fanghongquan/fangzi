@@ -5,7 +5,7 @@ import {
   parseProgress,
   recordLevelResult,
 } from "../src/core/progress";
-import { PET_STAGES } from "../src/data/pets";
+import { PET_SPECIES, PET_STAGES } from "../src/data/pets";
 import type { Progress } from "../src/types";
 
 function progressWithLevels(ids: number[]): Progress {
@@ -260,5 +260,48 @@ describe("朱雀宠物成长", () => {
     expect(state.remaining).toBe(0);
     expect(state.progressPercent).toBe(100);
     expect(state.message).toBe("朱雀已经完全觉醒");
+  });
+
+  it("定义六个青龙成长阶段", () => {
+    expect(PET_SPECIES.qinglong.stages.map((stage) => [stage.id, stage.threshold])).toEqual([
+      ["dragon-orb", 0],
+      ["cracked-dragon-orb", 3],
+      ["dragon-hatchling", 6],
+      ["wind-dragon", 12],
+      ["sky-dragon", 20],
+      ["qinglong", 30],
+    ]);
+  });
+
+  it.each([
+    [0, "dragon-orb"],
+    [3, "cracked-dragon-orb"],
+    [6, "dragon-hatchling"],
+    [12, "wind-dragon"],
+    [20, "sky-dragon"],
+    [30, "qinglong"],
+  ])("青龙篇通关 %i 关得到 %s 阶段", (count, stageId) => {
+    const progress = progressWithLevels(
+      Array.from({ length: count }, (_, index) => index + 31),
+    );
+    expect(getPetState(progress, "qinglong").stage.id).toBe(stageId);
+  });
+
+  it("朱雀和青龙只计算各自篇章的关卡", () => {
+    const progress = progressWithLevels([1, 2, 3, 31, 32]);
+
+    expect(getPetState(progress, "zhuque").completedLevels).toBe(3);
+    expect(getPetState(progress, "qinglong").completedLevels).toBe(2);
+  });
+
+  it("最终青龙没有下一阶段", () => {
+    const progress = progressWithLevels(
+      Array.from({ length: 30 }, (_, index) => index + 31),
+    );
+    const state = getPetState(progress, "qinglong");
+
+    expect(state.nextStage).toBeUndefined();
+    expect(state.progressPercent).toBe(100);
+    expect(state.message).toBe("青龙已经完全觉醒");
   });
 });

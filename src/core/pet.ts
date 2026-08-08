@@ -1,7 +1,13 @@
-import { PET_STAGES, type PetStage } from "../data/pets";
+import {
+  PET_SPECIES,
+  type PetSpecies,
+  type PetSpeciesId,
+  type PetStage,
+} from "../data/pets";
 import type { Progress } from "../types";
 
 export interface PetState {
+  species: PetSpecies;
   completedLevels: number;
   stage: PetStage;
   nextStage?: PetStage;
@@ -10,31 +16,43 @@ export interface PetState {
   message: string;
 }
 
-function completedLevelCount(progress: Progress): number {
+function completedLevelCount(progress: Progress, species: PetSpecies): number {
   return new Set(
     Object.entries(progress.levels)
-      .filter(
-        ([key, record]) => /^(?:[1-9]|[12]\d|30)$/.test(key) && record.stars > 0,
-      )
+      .filter(([key, record]) => {
+        const levelId = Number(key);
+        return (
+          Number.isInteger(levelId) &&
+          String(levelId) === key &&
+          levelId >= species.levelStart &&
+          levelId <= species.levelEnd &&
+          record.stars > 0
+        );
+      })
       .map(([key]) => Number(key)),
   ).size;
 }
 
-export function getPetState(progress: Progress): PetState {
-  const completedLevels = completedLevelCount(progress);
+export function getPetState(
+  progress: Progress,
+  speciesId: PetSpeciesId = "zhuque",
+): PetState {
+  const species = PET_SPECIES[speciesId];
+  const completedLevels = completedLevelCount(progress, species);
   let stageIndex = 0;
 
-  for (let index = 1; index < PET_STAGES.length; index += 1) {
-    const candidate = PET_STAGES[index];
+  for (let index = 1; index < species.stages.length; index += 1) {
+    const candidate = species.stages[index];
     if (!candidate || completedLevels < candidate.threshold) break;
     stageIndex = index;
   }
 
-  const stage = PET_STAGES[stageIndex]!;
-  const nextStage = PET_STAGES[stageIndex + 1];
+  const stage = species.stages[stageIndex]!;
+  const nextStage = species.stages[stageIndex + 1];
   const remaining = nextStage ? nextStage.threshold - completedLevels : 0;
 
   return {
+    species,
     completedLevels,
     stage,
     nextStage,
@@ -42,6 +60,6 @@ export function getPetState(progress: Progress): PetState {
     progressPercent: Math.round((completedLevels / 30) * 100),
     message: nextStage
       ? `再过 ${remaining} 关，成长为${nextStage.name}`
-      : "朱雀已经完全觉醒",
+      : species.completeMessage,
   };
 }

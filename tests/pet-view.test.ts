@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { PetState } from "../src/core/pet";
-import { PET_STAGES } from "../src/data/pets";
+import { PET_SPECIES, PET_STAGES } from "../src/data/pets";
 import { renderPetView } from "../src/ui/pet-view";
+import { getPetState } from "../src/core/pet";
+import { defaultProgress } from "../src/core/progress";
 
 function petState(stageIndex = 0, completedLevels = 0): PetState {
   const stage = PET_STAGES[stageIndex]!;
@@ -9,6 +11,7 @@ function petState(stageIndex = 0, completedLevels = 0): PetState {
   const remaining = nextStage ? nextStage.threshold - completedLevels : 0;
 
   return {
+    species: PET_SPECIES.zhuque,
     completedLevels,
     stage,
     nextStage,
@@ -49,7 +52,7 @@ describe("朱雀宠物视图", () => {
     );
 
     const progress = view.querySelector<HTMLElement>("[role='progressbar']");
-    expect(progress?.getAttribute("aria-label")).toBe("宠物成长进度");
+    expect(progress?.getAttribute("aria-label")).toBe("朱雀成长进度");
     expect(progress?.getAttribute("aria-valuemin")).toBe("0");
     expect(progress?.getAttribute("aria-valuemax")).toBe("30");
     expect(progress?.getAttribute("aria-valuenow")).toBe("0");
@@ -176,5 +179,22 @@ describe("朱雀宠物视图", () => {
       "30",
     );
     expect(view.style.getPropertyValue("--pet-progress")).toBe("100%");
+  });
+
+  it("青龙卡片使用青龙图片和专属成长标签", () => {
+    const view = renderIntoDocument(
+      getPetState(defaultProgress(), "qinglong"),
+      "large",
+    );
+
+    expect(view.dataset.petSpecies).toBe("qinglong");
+    expect(view.style.getPropertyValue("--pet-image")).toContain(
+      "qinglong-evolution.webp",
+    );
+    expect(view.textContent).toContain("青龙珠");
+    expect(view.textContent).toContain("已通关 0 / 30 关");
+    expect(view.querySelector("[role='progressbar']")?.getAttribute("aria-label")).toBe(
+      "青龙成长进度",
+    );
   });
 });
