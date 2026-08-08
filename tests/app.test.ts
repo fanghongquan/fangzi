@@ -223,6 +223,37 @@ describe("中文打字大冒险页面", () => {
     ).toEqual({ stars: 3, accuracy: 100 });
   });
 
+  it("完成第33关时青龙珠进化为裂纹龙珠", () => {
+    app.destroy();
+    window.localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({
+        version: 1,
+        unlockedLevel: 33,
+        levels: {
+          "30": { stars: 3, accuracy: 100 },
+          "31": { stars: 3, accuracy: 100 },
+          "32": { stars: 3, accuracy: 100 },
+        },
+        sound: false,
+        recentLevel: 32,
+      }),
+    );
+    app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
+
+    app.startLevel(33);
+    completePinyinLevel(33);
+
+    expect(document.querySelector(".pet-result.pet-evolution")?.textContent).toContain(
+      "青龙进化！",
+    );
+    expect(
+      document.querySelector(
+        ".pet-result [data-pet-species='qinglong'][data-pet-stage='cracked-dragon-orb']",
+      ),
+    ).not.toBeNull();
+  });
+
   it("完成第30关时提示青龙篇开启并可进入下一关", () => {
     app.destroy();
     window.localStorage.setItem(

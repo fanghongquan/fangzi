@@ -231,7 +231,7 @@ const waterTown4 = [
 const waterTown5 = [
   word("小船来了", "xiǎo", "chuán", "lái", "le"),
   word("河水清清", "hé", "shuǐ", "qīng", "qīng"),
-  word("鱼儿游泳", "yú", "er", "yóu", "yǒng"),
+  word("小鱼游泳", "xiǎo", "yú", "yóu", "yǒng"),
   word("白鹭飞过", "bái", "lù", "fēi", "guò"),
 ];
 
@@ -255,7 +255,7 @@ const springFields3 = [
 ];
 const springFields4 = [
   word("春风吹来", "chūn", "fēng", "chuī", "lái"),
-  word("花儿开放", "huā", "er", "kāi", "fàng"),
+  word("花朵开放", "huā", "duǒ", "kāi", "fàng"),
   word("小苗长高", "xiǎo", "miáo", "zhǎng", "gāo"),
   word("农民劳动", "nóng", "mín", "láo", "dòng"),
 ];

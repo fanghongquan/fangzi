@@ -44,4 +44,12 @@ describe("关卡数据", () => {
       );
     }
   });
+
+  it("低年级词条不把儿化音机械拆成独立er音节", () => {
+    const syllables = levels.flatMap((level) =>
+      level.tasks.flatMap((task) => task.pinyin),
+    );
+
+    expect(syllables).not.toContain("er");
+  });
 });
