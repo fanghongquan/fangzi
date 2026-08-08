@@ -601,6 +601,38 @@ describe("打字声音反馈", () => {
     expect(sound.playKey).toHaveBeenCalledWith("correct");
   });
 
+  it.each([
+    ["回车", "Enter"],
+    ["空格", " "],
+  ])("错误屏幕键的首个%s允许一次点击，repeat激活被取消", (_label, key) => {
+    app!.startLevel(1);
+    const wrongKeyButton = document.querySelector<HTMLButtonElement>("[data-key='a']")!;
+    wrongKeyButton.focus();
+
+    const initialKeydown = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key,
+    });
+    wrongKeyButton.dispatchEvent(initialKeydown);
+    if (!initialKeydown.defaultPrevented) wrongKeyButton.click();
+
+    const repeatedKeydown = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key,
+      repeat: true,
+    });
+    wrongKeyButton.dispatchEvent(repeatedKeydown);
+    if (!repeatedKeydown.defaultPrevented) wrongKeyButton.click();
+
+    expect(initialKeydown.defaultPrevented).toBe(false);
+    expect(sound.playKey).toHaveBeenCalledTimes(1);
+    expect(sound.playKey).toHaveBeenCalledWith("wrong");
+    expect(repeatedKeydown.defaultPrevented).toBe(true);
+    expect(document.querySelector(".answer-track b")?.textContent).toBe("");
+  });
+
   it("错误屏幕键获得焦点后，物理字母仍推进拼音并只发一次正确音", () => {
     app!.startLevel(1);
     const wrongKeyButton = document.querySelector<HTMLButtonElement>("[data-key='a']")!;

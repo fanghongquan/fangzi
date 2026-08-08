@@ -381,6 +381,7 @@ export function createTypingApp(
       && event.target.closest("button")
       && (event.key === "Enter" || event.key === " ")
     ) {
+      if (event.repeat) event.preventDefault();
       return;
     }
     if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
