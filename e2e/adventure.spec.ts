@@ -44,6 +44,7 @@ test("伙伴挑战会从拼音回合切换到汉字回合", async ({ page }) => 
 
 test("小屏幕上目标、输入和键盘都保持可见", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "手机浏览器", "仅在手机尺寸检查布局");
+  await page.setViewportSize({ width: 320, height: 900 });
   await page.goto("./");
   await page.getByRole("button", { name: "开始冒险" }).click();
   await page.locator("[data-level='1']").click();
@@ -54,4 +55,8 @@ test("小屏幕上目标、输入和键盘都保持可见", async ({ page }, tes
     () => document.documentElement.scrollWidth > window.innerWidth,
   );
   expect(hasHorizontalOverflow).toBe(false);
+  const keyWidths = await page.locator(".key").evaluateAll((keys) =>
+    keys.map((key) => key.getBoundingClientRect().width),
+  );
+  expect(Math.min(...keyWidths)).toBeGreaterThanOrEqual(28);
 });
