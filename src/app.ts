@@ -62,7 +62,13 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     return Object.values(progress.levels).reduce((sum, record) => sum + record.stars, 0);
   }
 
+  function resetPageScroll(): void {
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }
+
   function renderHome(): void {
+    resetPageScroll();
     currentLevel = undefined;
     const hasProgress = progress.unlockedLevel > 1 || Object.keys(progress.levels).length > 0;
     root.innerHTML = `
@@ -101,6 +107,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
   }
 
   function renderMap(): void {
+    resetPageScroll();
     currentLevel = undefined;
     const worldMarkup = worlds
       .map((world, worldIndex) => {
@@ -158,6 +165,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     isComposing = false;
     lastMode = undefined;
     levelStartedAt = performance.now();
+    resetPageScroll();
     renderPlay();
   }
 
@@ -322,6 +330,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
       progress = recordLevelResult(progress, level.id, stars, accuracy);
       saveProgress();
     }
+    resetPageScroll();
     const world = getWorld(level.worldId);
     root.innerHTML = `
       <section class="screen result-screen">

@@ -38,6 +38,14 @@ describe("中文打字大冒险页面", () => {
     expect(document.body.textContent).toContain("直接敲拼音字母");
   });
 
+  it("页面切换时回到顶部，避免标题栏被上一页滚动位置裁掉", () => {
+    document.documentElement.scrollTop = 160;
+    document.body.scrollTop = 160;
+    app.startLevel(1);
+    expect(document.documentElement.scrollTop).toBe(0);
+    expect(document.body.scrollTop).toBe(0);
+  });
+
   it("拼音输入完成整关后显示结算并保存进度", () => {
     app.startLevel(1);
     for (const task of levels[0]?.tasks ?? []) {

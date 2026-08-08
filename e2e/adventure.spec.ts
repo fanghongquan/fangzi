@@ -1,0 +1,57 @@
+import { expect, test } from "@playwright/test";
+
+test("完成首关并保存解锁进度", async ({ page }) => {
+  await page.goto("./");
+  await expect(page.getByRole("heading", { name: /中文打字\s*大冒险/ })).toBeVisible();
+  await page.getByRole("button", { name: "开始冒险" }).click();
+  await page.locator("[data-level='1']").click();
+
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect.poll(() => page.locator(".play-header").evaluate((element) => element.getBoundingClientRect().top)).toBeGreaterThanOrEqual(20);
+
+  for (const answer of ["mao", "gou", "niao", "yu"]) {
+    await expect(page.locator("[data-answer]")).toHaveAttribute("data-answer", answer);
+    await page.keyboard.type(answer);
+  }
+
+  await expect(page.getByRole("heading", { name: "闯关成功" })).toBeVisible();
+  const unlockedLevel = await page.evaluate(() => {
+    const saved = localStorage.getItem("hanzi-adventure-progress");
+    return saved ? JSON.parse(saved).unlockedLevel : 0;
+  });
+  expect(unlockedLevel).toBe(2);
+});
+
+test("伙伴挑战会从拼音回合切换到汉字回合", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({ version: 1, unlockedLevel: 6, levels: {}, sound: false, recentLevel: 6 }),
+    );
+  });
+  await page.goto("./");
+  await page.getByRole("button", { name: "继续冒险" }).click();
+  await page.locator("[data-level='6']").click();
+
+  for (const answer of ["shan", "lin", "zhu", "ye"]) await page.keyboard.type(answer);
+
+  await expect(page.getByText("新的回合！切换拼音输入法，打出汉字")).toBeVisible();
+  const input = page.locator("[data-hanzi-input]");
+  await expect(input).toBeFocused();
+  await input.fill("山");
+  await expect(page.locator("[data-task-progress]")).toHaveText("6 / 8");
+});
+
+test("小屏幕上目标、输入和键盘都保持可见", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "手机浏览器", "仅在手机尺寸检查布局");
+  await page.goto("./");
+  await page.getByRole("button", { name: "开始冒险" }).click();
+  await page.locator("[data-level='1']").click();
+
+  await expect(page.locator(".target-card")).toBeInViewport();
+  await expect(page.locator(".key--next")).toBeInViewport();
+  const hasHorizontalOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(hasHorizontalOverflow).toBe(false);
+});
