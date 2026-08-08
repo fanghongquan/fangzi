@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { getPetState } from "../src/core/pet";
-import { defaultProgress } from "../src/core/progress";
+import {
+  defaultProgress,
+  parseProgress,
+  recordLevelResult,
+} from "../src/core/progress";
 import { PET_STAGES } from "../src/data/pets";
 import type { Progress } from "../src/types";
 
@@ -95,6 +99,146 @@ describe("朱雀宠物成长", () => {
     expect(state.remaining).toBe(1);
     expect(state.progressPercent).toBe(7);
     expect(state.message).toBe("再过 1 关，成长为裂纹灵蛋");
+  });
+
+  it.each([
+    {
+      count: 0,
+      stageId: "egg",
+      nextStageId: "cracked-egg",
+      remaining: 3,
+      progressPercent: 0,
+      message: "再过 3 关，成长为裂纹灵蛋",
+    },
+    {
+      count: 1,
+      stageId: "egg",
+      nextStageId: "cracked-egg",
+      remaining: 2,
+      progressPercent: 3,
+      message: "再过 2 关，成长为裂纹灵蛋",
+    },
+    {
+      count: 2,
+      stageId: "egg",
+      nextStageId: "cracked-egg",
+      remaining: 1,
+      progressPercent: 7,
+      message: "再过 1 关，成长为裂纹灵蛋",
+    },
+    {
+      count: 3,
+      stageId: "cracked-egg",
+      nextStageId: "hatchling",
+      remaining: 3,
+      progressPercent: 10,
+      message: "再过 3 关，成长为赤羽幼鸟",
+    },
+    {
+      count: 5,
+      stageId: "cracked-egg",
+      nextStageId: "hatchling",
+      remaining: 1,
+      progressPercent: 17,
+      message: "再过 1 关，成长为赤羽幼鸟",
+    },
+    {
+      count: 6,
+      stageId: "hatchling",
+      nextStageId: "young-bird",
+      remaining: 6,
+      progressPercent: 20,
+      message: "再过 6 关，成长为火羽雏鸟",
+    },
+    {
+      count: 11,
+      stageId: "hatchling",
+      nextStageId: "young-bird",
+      remaining: 1,
+      progressPercent: 37,
+      message: "再过 1 关，成长为火羽雏鸟",
+    },
+    {
+      count: 12,
+      stageId: "young-bird",
+      nextStageId: "teen-zhuque",
+      remaining: 8,
+      progressPercent: 40,
+      message: "再过 8 关，成长为朱雀少年",
+    },
+    {
+      count: 19,
+      stageId: "young-bird",
+      nextStageId: "teen-zhuque",
+      remaining: 1,
+      progressPercent: 63,
+      message: "再过 1 关，成长为朱雀少年",
+    },
+    {
+      count: 20,
+      stageId: "teen-zhuque",
+      nextStageId: "zhuque",
+      remaining: 10,
+      progressPercent: 67,
+      message: "再过 10 关，成长为神兽朱雀",
+    },
+    {
+      count: 29,
+      stageId: "teen-zhuque",
+      nextStageId: "zhuque",
+      remaining: 1,
+      progressPercent: 97,
+      message: "再过 1 关，成长为神兽朱雀",
+    },
+    {
+      count: 30,
+      stageId: "zhuque",
+      nextStageId: undefined,
+      remaining: 0,
+      progressPercent: 100,
+      message: "朱雀已经完全觉醒",
+    },
+  ])(
+    "通关 $count 关时返回完整的门槛状态",
+    ({ count, stageId, nextStageId, remaining, progressPercent, message }) => {
+      const state = getPetState(
+        progressWithLevels(Array.from({ length: count }, (_, index) => index + 1)),
+      );
+
+      expect(state.stage.id).toBe(stageId);
+      expect(state.nextStage?.id).toBe(nextStageId);
+      expect(state.remaining).toBe(remaining);
+      expect(state.progressPercent).toBe(progressPercent);
+      expect(state.message).toBe(message);
+    },
+  );
+
+  it("宠物功能上线前的序列化进度仍能推导成长阶段", () => {
+    const storedProgress = JSON.stringify({
+      version: 1,
+      unlockedLevel: 7,
+      levels: Object.fromEntries(
+        Array.from({ length: 6 }, (_, index) => [
+          String(index + 1),
+          { stars: 2, accuracy: 90 },
+        ]),
+      ),
+      sound: true,
+      recentLevel: 6,
+    });
+
+    const state = getPetState(parseProgress(storedProgress));
+
+    expect(state.completedLevels).toBe(6);
+    expect(state.stage.id).toBe("hatchling");
+    expect(state.nextStage?.id).toBe("young-bird");
+  });
+
+  it("同一关重复记录只计算一次通关", () => {
+    const firstResult = recordLevelResult(defaultProgress(), 1, 1, 80);
+    const improvedResult = recordLevelResult(firstResult, 1, 3, 98);
+
+    expect(getPetState(improvedResult).completedLevels).toBe(1);
   });
 
   it("只计算 1 到 30 的规范十进制唯一合法通关记录", () => {
