@@ -12,6 +12,7 @@ type Playback = (context: AudioContext) => void;
 
 interface PendingPlayback {
   readonly context: AudioContext;
+  readonly epoch: number;
   readonly play: Playback;
 }
 
@@ -22,6 +23,7 @@ const KEY_FREQUENCIES: Readonly<Record<KeySoundKind, number>> = {
 };
 
 const LEVEL_COMPLETE_NOTES = [523.25, 659.25, 783.99] as const;
+const MAX_PENDING_PLAYBACKS = 128;
 
 function defaultAudioContextFactory(): AudioContext | undefined {
   if (typeof window === "undefined" || typeof window.AudioContext !== "function") {
@@ -38,7 +40,9 @@ export function createSoundController(
   let enabled = initiallyEnabled;
   let destroyed = false;
   let context: AudioContext | undefined;
-  let pendingPlayback: PendingPlayback | undefined;
+  const pendingPlaybacks: PendingPlayback[] = [];
+  let lifecycleEpoch = 0;
+  let flushingContext: AudioContext | undefined;
   let resumeContext: AudioContext | undefined;
   let resumeInFlight: Promise<void> | undefined;
 
@@ -53,17 +57,54 @@ export function createSoundController(
     }
   }
 
-  function clearResume(
-    audioContext: AudioContext,
-    promise: Promise<void>,
-  ): PendingPlayback | undefined {
-    if (resumeContext !== audioContext || resumeInFlight !== promise) return undefined;
+  function enqueuePlayback(audioContext: AudioContext, play: Playback): void {
+    if (pendingPlaybacks.length >= MAX_PENDING_PLAYBACKS) pendingPlaybacks.shift();
+    pendingPlaybacks.push({ context: audioContext, epoch: lifecycleEpoch, play });
+  }
+
+  function clearPending(audioContext?: AudioContext): void {
+    if (!audioContext) {
+      pendingPlaybacks.length = 0;
+      return;
+    }
+
+    for (let index = pendingPlaybacks.length - 1; index >= 0; index -= 1) {
+      if (pendingPlaybacks[index]?.context === audioContext) {
+        pendingPlaybacks.splice(index, 1);
+      }
+    }
+  }
+
+  function clearResume(audioContext: AudioContext, promise: Promise<void>): boolean {
+    if (resumeContext !== audioContext || resumeInFlight !== promise) return false;
 
     resumeContext = undefined;
     resumeInFlight = undefined;
-    const pending = pendingPlayback?.context === audioContext ? pendingPlayback : undefined;
-    if (pending) pendingPlayback = undefined;
-    return pending;
+    return true;
+  }
+
+  function flushPending(audioContext: AudioContext): void {
+    if (flushingContext === audioContext) return;
+    flushingContext = audioContext;
+
+    try {
+      while (pendingPlaybacks.length > 0) {
+        const pending = pendingPlaybacks.shift()!;
+        if (
+          pending.context !== audioContext ||
+          pending.epoch !== lifecycleEpoch
+        ) {
+          continue;
+        }
+        if (destroyed || !enabled || context !== audioContext) {
+          clearPending(audioContext);
+          return;
+        }
+        pending.play(audioContext);
+      }
+    } finally {
+      flushingContext = undefined;
+    }
   }
 
   function resumeThenPlay(audioContext: AudioContext): void {
@@ -73,7 +114,7 @@ export function createSoundController(
     try {
       promise = audioContext.resume();
     } catch {
-      if (pendingPlayback?.context === audioContext) pendingPlayback = undefined;
+      clearPending(audioContext);
       return;
     }
 
@@ -81,25 +122,25 @@ export function createSoundController(
     resumeInFlight = promise;
     void promise.then(
       () => {
-        const pending = clearResume(audioContext, promise);
-        if (
-          !pending ||
-          destroyed ||
-          !enabled ||
-          context !== audioContext
-        ) {
+        if (!clearResume(audioContext, promise)) return;
+        if (destroyed || !enabled || context !== audioContext) {
+          clearPending(audioContext);
           return;
         }
 
         try {
-          if (audioContext.state !== "running") return;
+          if (audioContext.state !== "running") {
+            clearPending(audioContext);
+            return;
+          }
         } catch {
+          clearPending(audioContext);
           return;
         }
-        pending.play(audioContext);
+        flushPending(audioContext);
       },
       () => {
-        clearResume(audioContext, promise);
+        if (clearResume(audioContext, promise)) clearPending(audioContext);
       },
     );
   }
@@ -110,9 +151,17 @@ export function createSoundController(
     const audioContext = getContext();
     if (!audioContext) return;
 
+    if (
+      flushingContext === audioContext ||
+      (resumeContext === audioContext && resumeInFlight)
+    ) {
+      enqueuePlayback(audioContext, play);
+      return;
+    }
+
     try {
       if (audioContext.state === "suspended") {
-        pendingPlayback = { context: audioContext, play };
+        enqueuePlayback(audioContext, play);
         resumeThenPlay(audioContext);
         return;
       }
@@ -120,7 +169,6 @@ export function createSoundController(
       return;
     }
 
-    if (pendingPlayback?.context === audioContext) pendingPlayback = undefined;
     play(audioContext);
   }
 
@@ -179,13 +227,17 @@ export function createSoundController(
 
     setEnabled(nextEnabled): void {
       enabled = nextEnabled;
-      if (!enabled) pendingPlayback = undefined;
+      if (!enabled) {
+        lifecycleEpoch += 1;
+        clearPending();
+      }
     },
 
     destroy(): void {
       if (destroyed) return;
       destroyed = true;
-      pendingPlayback = undefined;
+      lifecycleEpoch += 1;
+      clearPending();
       resumeContext = undefined;
       resumeInFlight = undefined;
 

@@ -33,12 +33,15 @@ class FakeOscillator {
   readonly stops: number[] = [];
   connectedTo?: unknown;
 
+  constructor(private readonly onStart?: () => void) {}
+
   connect(destination: unknown): void {
     this.connectedTo = destination;
   }
 
   start(time = 0): void {
     this.starts.push(time);
+    this.onStart?.();
   }
 
   stop(time = 0): void {
@@ -70,6 +73,7 @@ class FakeAudioContext {
   resumeFailure?: "reject" | "throw";
   closeFailure?: "reject" | "throw";
   resumeDeferred?: Deferred<void>;
+  onOscillatorStart?: () => void;
 
   get currentTime(): number {
     const value = this.currentTimeValue;
@@ -80,7 +84,7 @@ class FakeAudioContext {
 
   createOscillator(): OscillatorNode {
     if (this.throwOnCreateOscillator) throw new Error("oscillator unavailable");
-    const oscillator = new FakeOscillator();
+    const oscillator = new FakeOscillator(this.onOscillatorStart);
     this.oscillators.push(oscillator);
     return oscillator as unknown as OscillatorNode;
   }
@@ -269,13 +273,14 @@ describe("打字音效控制器", () => {
     expect(context.oscillators).toHaveLength(1);
   });
 
-  it("并发发声共用一次 resume，成功后只播放最新请求", async () => {
+  it("并发发声共用一次 resume，成功后按顺序播放全部请求", async () => {
     const context = new FakeAudioContext();
     context.state = "suspended";
     context.resumeDeferred = deferred<void>();
     const sound = createSoundController(true, () => context as unknown as AudioContext);
 
     sound.playKey("correct");
+    sound.playKey("neutral");
     sound.playKey("wrong");
     sound.playLevelComplete();
 
@@ -285,7 +290,52 @@ describe("打字音效控制器", () => {
     context.resumeDeferred.resolve(undefined);
     await flushPromises();
 
-    expect(noteFrequencies(context)).toEqual([523.25, 659.25, 783.99]);
+    expect(noteFrequencies(context)).toEqual([
+      440,
+      330,
+      260,
+      523.25,
+      659.25,
+      783.99,
+    ]);
+  });
+
+  it("flush 期间新增的请求排在当前批次末尾且不会遗漏", async () => {
+    const context = new FakeAudioContext();
+    context.state = "suspended";
+    context.resumeDeferred = deferred<void>();
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+    let addedDuringFlush = false;
+    context.onOscillatorStart = () => {
+      if (addedDuringFlush) return;
+      addedDuringFlush = true;
+      sound.playKey("neutral");
+    };
+
+    sound.playKey("correct");
+    sound.playKey("wrong");
+    context.resumeDeferred.resolve(undefined);
+    await flushPromises();
+
+    expect(noteFrequencies(context)).toEqual([440, 260, 330]);
+  });
+
+  it("resume 队列最多保留最后 128 个语义播放请求", async () => {
+    const context = new FakeAudioContext();
+    context.state = "suspended";
+    context.resumeDeferred = deferred<void>();
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+
+    sound.playKey("correct");
+    sound.playKey("correct");
+    for (let index = 0; index < 128; index += 1) sound.playKey("neutral");
+
+    expect(context.resumeCalls).toBe(1);
+    context.resumeDeferred.resolve(undefined);
+    await flushPromises();
+
+    expect(context.oscillators).toHaveLength(128);
+    expect(noteFrequencies(context).every((frequency) => frequency === 330)).toBe(true);
   });
 
   it.each(["reject", "throw"] as const)(
@@ -296,11 +346,12 @@ describe("打字音效控制器", () => {
       context.resumeFailure = failure;
       const sound = createSoundController(true, () => context as unknown as AudioContext);
 
+      expect(() => sound.playKey("correct")).not.toThrow();
       expect(() => sound.playKey("neutral")).not.toThrow();
       expect(() => sound.playLevelComplete()).not.toThrow();
       await flushPromises();
 
-      expect(context.resumeCalls).toBe(failure === "reject" ? 1 : 2);
+      expect(context.resumeCalls).toBe(failure === "reject" ? 1 : 3);
       expect(context.oscillators).toHaveLength(0);
     },
   );
@@ -310,6 +361,8 @@ describe("打字音效控制器", () => {
     context.state = "suspended";
     context.resumeDeferred = deferred<void>();
     const sound = createSoundController(true, () => context as unknown as AudioContext);
+    sound.playKey("correct");
+    sound.playKey("wrong");
     sound.playLevelComplete();
 
     sound.destroy();
@@ -326,6 +379,8 @@ describe("打字音效控制器", () => {
     context.resumeDeferred = deferred<void>();
     const sound = createSoundController(true, () => context as unknown as AudioContext);
     sound.playKey("correct");
+    sound.playKey("neutral");
+    sound.playLevelComplete();
 
     sound.setEnabled(false);
     context.resumeDeferred.resolve(undefined);
