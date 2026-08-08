@@ -65,6 +65,8 @@ class FakeAudioContext {
   closeCalls = 0;
   throwOnCreateOscillator = false;
   throwOnCreateGain = false;
+  resumeFailure?: "reject" | "throw";
+  closeFailure?: "reject" | "throw";
 
   createOscillator(): OscillatorNode {
     if (this.throwOnCreateOscillator) throw new Error("oscillator unavailable");
@@ -82,15 +84,38 @@ class FakeAudioContext {
 
   resume(): Promise<void> {
     this.resumeCalls += 1;
+    if (this.resumeFailure === "throw") throw new Error("resume failed");
+    if (this.resumeFailure === "reject") return Promise.reject(new Error("resume failed"));
     this.state = "running";
     return Promise.resolve();
   }
 
   close(): Promise<void> {
     this.closeCalls += 1;
+    if (this.closeFailure === "throw") throw new Error("close failed");
+    if (this.closeFailure === "reject") return Promise.reject(new Error("close failed"));
     this.state = "closed";
     return Promise.resolve();
   }
+}
+
+function replaceWindowAudioContext(
+  value: typeof AudioContext | undefined,
+): () => void {
+  const original = Object.getOwnPropertyDescriptor(window, "AudioContext");
+  Object.defineProperty(window, "AudioContext", {
+    configurable: true,
+    writable: true,
+    value,
+  });
+
+  return () => {
+    if (original) {
+      Object.defineProperty(window, "AudioContext", original);
+    } else {
+      Reflect.deleteProperty(window, "AudioContext");
+    }
+  };
 }
 
 function fakeFactory(context: FakeAudioContext): {
@@ -201,6 +226,23 @@ describe("打字音效控制器", () => {
     expect(context.oscillators).toHaveLength(4);
   });
 
+  it.each(["reject", "throw"] as const)(
+    "resume() %s 时键音和过关音均静默降级",
+    async (failure) => {
+      const context = new FakeAudioContext();
+      context.state = "suspended";
+      context.resumeFailure = failure;
+      const sound = createSoundController(true, () => context as unknown as AudioContext);
+
+      expect(() => sound.playKey("neutral")).not.toThrow();
+      expect(() => sound.playLevelComplete()).not.toThrow();
+      await Promise.resolve();
+
+      expect(context.resumeCalls).toBe(2);
+      expect(context.oscillators).toHaveLength(4);
+    },
+  );
+
   it("destroy 只关闭复用上下文一次，之后不再创建或发声", () => {
     const context = new FakeAudioContext();
     const { factory, calls } = fakeFactory(context);
@@ -214,6 +256,60 @@ describe("打字音效控制器", () => {
     expect(context.closeCalls).toBe(1);
     expect(calls()).toBe(1);
     expect(context.oscillators).toHaveLength(1);
+  });
+
+  it.each(["reject", "throw"] as const)(
+    "close() %s 时 destroy 静默降级且只调用一次",
+    async (failure) => {
+      const context = new FakeAudioContext();
+      const sound = createSoundController(true, () => context as unknown as AudioContext);
+      sound.playKey("correct");
+      context.closeFailure = failure;
+
+      expect(() => sound.destroy()).not.toThrow();
+      expect(() => sound.destroy()).not.toThrow();
+      await Promise.resolve();
+
+      expect(context.closeCalls).toBe(1);
+    },
+  );
+
+  it("默认工厂在首次键音时通过 window.AudioContext 创建上下文", () => {
+    const instances: FakeAudioContext[] = [];
+    class DefaultFakeAudioContext extends FakeAudioContext {
+      constructor() {
+        super();
+        instances.push(this);
+      }
+    }
+    const restore = replaceWindowAudioContext(
+      DefaultFakeAudioContext as unknown as typeof AudioContext,
+    );
+
+    try {
+      const sound = createSoundController(true);
+      expect(instances).toHaveLength(0);
+
+      sound.playKey("correct");
+
+      expect(instances).toHaveLength(1);
+      expect(instances[0]!.oscillators).toHaveLength(1);
+    } finally {
+      restore();
+    }
+  });
+
+  it("window.AudioContext 不支持时默认工厂静默降级", () => {
+    const restore = replaceWindowAudioContext(undefined);
+
+    try {
+      const sound = createSoundController(true);
+      expect(() => sound.playKey("correct")).not.toThrow();
+      expect(() => sound.playLevelComplete()).not.toThrow();
+      expect(() => sound.destroy()).not.toThrow();
+    } finally {
+      restore();
+    }
   });
 
   it("工厂不可用或抛错时静默降级", () => {
