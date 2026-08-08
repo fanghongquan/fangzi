@@ -20,6 +20,20 @@ function cssProperty(selector: string, property: string): string {
   return value.trim();
 }
 
+function cssPropertyValues(selector: string, property: string): string[] {
+  const values: string[] = [];
+  const blocks = CSS_SOURCE.matchAll(
+    new RegExp(`${escapeRegExp(selector)}\\s*\\{([^}]*)\\}`, "g"),
+  );
+  for (const block of blocks) {
+    const value = block[1]?.match(
+      new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`),
+    )?.[1];
+    if (value) values.push(value.trim());
+  }
+  return values;
+}
+
 function parseHex(value: string): Rgb {
   const match = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(value);
   if (!match) throw new Error(`不是六位十六进制颜色：${value}`);
@@ -28,6 +42,11 @@ function parseHex(value: string): Rgb {
     Number.parseInt(match[2]!, 16),
     Number.parseInt(match[3]!, 16),
   ];
+}
+
+function resolveCssColor(value: string): Rgb {
+  const variable = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+  return parseHex(variable ? cssProperty(":root", variable) : value);
 }
 
 function parseRgbaBackground(value: string): Rgb {
@@ -69,5 +88,26 @@ describe("白虎与玄武紧凑宠物卡主题", () => {
 
     expect(contrastRatio(foreground, actualBackground), `${species}实际背景对比`).toBeGreaterThanOrEqual(5);
     expect(contrastRatio(foreground, WHITE), `${species}白底对比`).toBeGreaterThanOrEqual(5);
+  });
+});
+
+describe("目标卡拼音教学文字", () => {
+  const targetBackground = resolveCssColor(cssProperty(".target-card", "background"));
+  const defaultPinyinColor = cssProperty(".target-pinyin", "color");
+
+  it("默认拼音文字在纸张背景上保持充足对比", () => {
+    const ratio = contrastRatio(resolveCssColor(defaultPinyinColor), targetBackground);
+    expect(ratio).toBeGreaterThanOrEqual(5);
+  });
+
+  it("420px窄屏的长句拼音文字仍保持充足对比", () => {
+    expect(CSS_SOURCE).toContain("@media (max-width: 430px)");
+    const passageOverrides = cssPropertyValues(
+      ".target-word--passage .target-pinyin",
+      "color",
+    );
+    const effectiveColor = passageOverrides.at(-1) ?? defaultPinyinColor;
+    const ratio = contrastRatio(resolveCssColor(effectiveColor), targetBackground);
+    expect(ratio).toBeGreaterThanOrEqual(5);
   });
 });
