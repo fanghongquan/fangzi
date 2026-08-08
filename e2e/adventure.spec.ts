@@ -31,11 +31,49 @@ test("完成首关并保存解锁进度", async ({ page }) => {
   }
 
   await expect(page.getByRole("heading", { name: "闯关成功" })).toBeVisible();
+  await expect(page.locator(".pet-result")).toContainText("成长值 +1");
+  await expect(page.locator(".pet-result .pet-view--compact[data-pet-stage='egg']")).toBeVisible();
   const unlockedLevel = await page.evaluate(() => {
     const saved = localStorage.getItem("hanzi-adventure-progress");
     return saved ? JSON.parse(saved).unlockedLevel : 0;
   });
   expect(unlockedLevel).toBe(2);
+});
+
+test("第三关首次通关达到门槛时宠物进化", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({
+        version: 1,
+        unlockedLevel: 3,
+        levels: {
+          "1": { stars: 3, accuracy: 100 },
+          "2": { stars: 3, accuracy: 100 },
+        },
+        sound: false,
+        recentLevel: 2,
+      }),
+    );
+  });
+
+  await page.goto("./");
+  await page.getByRole("button", { name: "继续冒险" }).click();
+  await page.locator("[data-level='3']").click();
+
+  for (const answer of ["baitu", "xiongmao", "songshu", "hualu"]) {
+    await expect(page.locator("[data-answer]")).toHaveAttribute("data-answer", answer);
+    for (const _letter of answer) await page.locator(".key--next").click();
+  }
+
+  const evolution = page.locator(".pet-result.pet-evolution");
+  await expect(evolution).toBeVisible();
+  await expect(evolution).toContainText("宠物进化！");
+  await expect(evolution).toContainText("裂纹灵蛋");
+  const evolvedPetArt = evolution.locator("[data-pet-stage='cracked-egg'] .pet-art");
+  await expect(evolvedPetArt).toBeVisible();
+  expect(await evolvedPetArt.evaluate((art) => getComputedStyle(art).backgroundPositionX)).toBe("50%");
+  expect(await evolvedPetArt.evaluate((art) => getComputedStyle(art).backgroundPositionY)).toBe("0%");
 });
 
 test("伙伴挑战会从拼音回合切换到汉字回合", async ({ page }) => {
