@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHAPTERS } from "../src/data/chapters";
 import { levels } from "../src/data/levels";
 import { createTypingApp, type TypingApp } from "../src/app";
+import type { SoundController } from "../src/core/sound";
 
 const APP_SOURCE = readFileSync("src/app.ts", "utf8");
 
@@ -489,6 +490,155 @@ describe("中文打字大冒险页面", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     expect(document.querySelector("[data-task-progress]")?.textContent).toContain("2 / 4");
     expect(document.querySelector("[data-feedback]")?.textContent).not.toContain("还不对");
+  });
+});
+
+describe("打字声音反馈", () => {
+  let app: TypingApp | undefined;
+  let sound: SoundController;
+
+  beforeEach(() => {
+    document.body.innerHTML = '<main id="app"></main>';
+    window.localStorage.clear();
+    sound = {
+      playKey: vi.fn(),
+      playLevelComplete: vi.fn(),
+      setEnabled: vi.fn(),
+      destroy: vi.fn(),
+    };
+    app = createTypingApp(
+      document.querySelector<HTMLElement>("#app")!,
+      window.localStorage,
+      sound,
+    );
+  });
+
+  afterEach(() => app?.destroy());
+
+  it("拼音物理键对正确和错误输入各播放一次对应反馈", () => {
+    app!.startLevel(1);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "m" }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "x" }));
+
+    expect(sound.playKey).toHaveBeenCalledTimes(2);
+    expect(sound.playKey).toHaveBeenNthCalledWith(1, "correct");
+    expect(sound.playKey).toHaveBeenNthCalledWith(2, "wrong");
+  });
+
+  it("拼音页只让可发声但未接受的物理键播放中性反馈", () => {
+    app!.startLevel(1);
+
+    for (const key of [" ", "1", "中", "，", "Backspace", "Enter"]) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+    }
+
+    expect(sound.playKey).toHaveBeenCalledTimes(6);
+    expect(sound.playKey).toHaveBeenCalledWith("neutral");
+    expect(document.querySelector(".answer-track b")?.textContent).toBe("");
+  });
+
+  it("忽略长按、修饰键组合和非打字键，且长按不会推进拼音", () => {
+    app!.startLevel(1);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "m", repeat: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "m", ctrlKey: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "m", altKey: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "m", metaKey: true }));
+    for (const key of ["Shift", "Tab"]) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+    }
+
+    expect(sound.playKey).not.toHaveBeenCalled();
+    expect(document.querySelector(".answer-track b")?.textContent).toBe("");
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(sound.playKey).not.toHaveBeenCalled();
+    expect(document.querySelector(".map-screen")).not.toBeNull();
+  });
+
+  it("屏幕键复用拼音处理且只播放一次反馈", () => {
+    app!.startLevel(1);
+
+    document.querySelector<HTMLButtonElement>(".key--next")?.click();
+
+    expect(sound.playKey).toHaveBeenCalledTimes(1);
+    expect(sound.playKey).toHaveBeenCalledWith("correct");
+  });
+
+  it("汉字模式只给可发声物理键播放中性反馈", () => {
+    app!.startLevel(4);
+
+    for (const key of ["a", " ", "1", "中", "，", "Backspace", "Enter"]) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+    }
+    for (const key of ["Shift", "Tab"]) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+    }
+
+    expect(sound.playKey).toHaveBeenCalledTimes(7);
+    expect(vi.mocked(sound.playKey).mock.calls).toEqual(
+      Array.from({ length: 7 }, () => ["neutral"]),
+    );
+  });
+
+  it("中文输入法物理键发声后，组合上屏不重复播放", () => {
+    app!.startLevel(4);
+    const input = document.querySelector<HTMLInputElement>("[data-hanzi-input]")!;
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "d" }));
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "大";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+
+    expect(sound.playKey).toHaveBeenCalledTimes(1);
+    expect(sound.playKey).toHaveBeenCalledWith("neutral");
+    expect(document.querySelector("[data-task-progress]")?.textContent).toContain("2 / 4");
+  });
+
+  it("成功通关只播放一次通关反馈", () => {
+    app!.startLevel(1);
+    completePinyinLevel(1);
+
+    expect(document.body.textContent).toContain("闯关成功");
+    expect(sound.playLevelComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it("未达到正确率门槛时不播放通关反馈", () => {
+    app!.startLevel(1);
+    for (let index = 0; index < 100; index += 1) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "x" }));
+    }
+    completePinyinLevel(1);
+
+    expect(document.body.textContent).toContain("再试一次");
+    expect(sound.playLevelComplete).not.toHaveBeenCalled();
+  });
+
+  it("声音按钮同步控制器状态并立即保存", () => {
+    document.querySelector<HTMLButtonElement>("[data-action='sound']")?.click();
+
+    expect(sound.setEnabled).toHaveBeenLastCalledWith(false);
+    expect(JSON.parse(window.localStorage.getItem("hanzi-adventure-progress") ?? "{}").sound).toBe(
+      false,
+    );
+
+    document.querySelector<HTMLButtonElement>("[data-action='sound']")?.click();
+    expect(sound.setEnabled).toHaveBeenLastCalledWith(true);
+    expect(JSON.parse(window.localStorage.getItem("hanzi-adventure-progress") ?? "{}").sound).toBe(
+      true,
+    );
+  });
+
+  it("销毁应用时销毁声音控制器一次", () => {
+    const currentSound = sound;
+
+    app!.destroy();
+    app = undefined;
+
+    expect(currentSound.destroy).toHaveBeenCalledTimes(1);
   });
 });
 

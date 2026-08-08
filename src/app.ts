@@ -10,6 +10,7 @@ import {
   updateSound,
 } from "./core/progress";
 import { calculateAccuracy, canPass, starsForAccuracy } from "./core/scoring";
+import { createSoundController, type SoundController } from "./core/sound";
 import {
   CHAPTERS,
   chapterForLevel,
@@ -40,7 +41,11 @@ export interface TypingApp {
   destroy(): void;
 }
 
-export function createTypingApp(root: HTMLElement, storage: Storage = window.localStorage): TypingApp {
+export function createTypingApp(
+  root: HTMLElement,
+  storage: Storage = window.localStorage,
+  providedSound?: SoundController,
+): TypingApp {
   let progress: Progress;
   let storageAvailable = true;
   let currentLevel: Level | undefined;
@@ -58,6 +63,8 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     progress = defaultProgress();
     storageAvailable = false;
   }
+
+  const sound = providedSound ?? createSoundController(progress.sound);
 
   let selectedChapter: ChapterId = latestUnlockedChapter(progress.unlockedLevel).id;
 
@@ -341,7 +348,6 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     void (card as HTMLElement | null)?.offsetWidth;
     card?.classList.add("is-error");
     if (feedback) feedback.textContent = message;
-    playTone(false);
   }
 
   function handlePinyinKey(key: string): boolean {
@@ -352,22 +358,32 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     totalInputs += 1;
     if (!result.correct) {
       showError(`再找一找，下一个字母是 ${task.answer[letterIndex]?.toUpperCase() ?? ""}`);
+      sound.playKey("wrong");
       return true;
     }
     correctInputs += 1;
     letterIndex = result.index;
-    playTone(true);
+    sound.playKey("correct");
     if (letterIndex >= task.answer.length) completeTask();
     else renderPlay();
     return true;
   }
 
   function handleKeydown(event: KeyboardEvent): void {
+    if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.key === "Escape") {
       renderMap();
       return;
     }
-    if (handlePinyinKey(event.key)) event.preventDefault();
+    const task = currentTask();
+    if (!currentLevel || !task) return;
+    if (handlePinyinKey(event.key)) {
+      event.preventDefault();
+      return;
+    }
+    if (event.key.length === 1 || event.key === "Backspace" || event.key === "Enter") {
+      sound.playKey("neutral");
+    }
   }
 
   function handleHanziInput(input: HTMLInputElement): void {
@@ -385,7 +401,6 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     }
     correctInputs += [...task.hanzi].length;
     totalInputs += [...task.hanzi].length;
-    playTone(true);
     completeTask();
   }
 
@@ -416,6 +431,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     if (passed) {
       progress = recordLevelResult(progress, level.id, stars, accuracy);
       saveProgress();
+      sound.playLevelComplete();
     }
     const afterPet = getPetState(progress, petSpecies);
     const evolved = passed && beforePet.stage.id !== afterPet.stage.id;
@@ -471,28 +487,6 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     `;
   }
 
-  function playTone(correct: boolean): void {
-    if (!progress.sound) return;
-    const AudioContextClass = window.AudioContext;
-    if (!AudioContextClass) return;
-    try {
-      const context = new AudioContextClass();
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      oscillator.type = correct ? "sine" : "triangle";
-      oscillator.frequency.value = correct ? 660 : 220;
-      gain.gain.setValueAtTime(0.045, context.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.09);
-      oscillator.connect(gain);
-      gain.connect(context.destination);
-      oscillator.start();
-      oscillator.stop(context.currentTime + 0.1);
-      oscillator.addEventListener("ended", () => void context.close());
-    } catch {
-      // 音频是可选反馈，不支持时静默继续。
-    }
-  }
-
   function handleClick(event: MouseEvent): void {
     const target = (event.target as HTMLElement).closest<HTMLElement>("button");
     if (!target || target.hasAttribute("disabled")) return;
@@ -529,6 +523,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
         break;
       case "sound":
         progress = updateSound(progress, !progress.sound);
+        sound.setEnabled(progress.sound);
         saveProgress();
         if (currentLevel) renderPlay();
         else renderHome();
@@ -547,6 +542,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     destroy() {
       root.removeEventListener("click", handleClick);
       window.removeEventListener("keydown", handleKeydown);
+      sound.destroy();
     },
   };
 }
