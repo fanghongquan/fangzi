@@ -18,7 +18,7 @@ export function renderPetView(
 
   if (variant === "avatar") {
     return `
-      <span ${sharedAttributes} aria-label="当前宠物：${state.stage.name}">
+      <span ${sharedAttributes} role="img" aria-label="当前宠物：${state.stage.name}">
         <span class="pet-art" aria-hidden="true"></span>
       </span>
     `;

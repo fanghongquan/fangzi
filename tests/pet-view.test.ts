@@ -85,11 +85,96 @@ describe("朱雀宠物视图", () => {
 
     expect(view.dataset.petStage).toBe("egg");
     expect(view.classList.contains("pet-view--avatar")).toBe(true);
-    expect(view.getAttribute("aria-label")).toBe("当前宠物：灵蛋");
+    expect(
+      document.querySelector("[role='img'][aria-label='当前宠物：灵蛋']"),
+    ).toBe(view);
     expect(view.getAttribute("style")).toContain("--pet-column: 0");
     expect(view.getAttribute("style")).toContain("--pet-row: 0");
     expect(view.getAttribute("style")).toContain("--pet-progress: 0%");
     expect(view.querySelector(".pet-art")?.getAttribute("aria-hidden")).toBe("true");
     expect(view.querySelector(".pet-copy")).toBeNull();
+  });
+
+  it.each([
+    {
+      stageIndex: 0,
+      completedLevels: 0,
+      id: "egg",
+      column: 0,
+      row: 0,
+      name: "灵蛋",
+      alt: "带火焰纹样的朱雀灵蛋",
+    },
+    {
+      stageIndex: 1,
+      completedLevels: 3,
+      id: "cracked-egg",
+      column: 1,
+      row: 0,
+      name: "裂纹灵蛋",
+      alt: "出现亮光裂纹的朱雀灵蛋",
+    },
+    {
+      stageIndex: 2,
+      completedLevels: 6,
+      id: "hatchling",
+      column: 2,
+      row: 0,
+      name: "赤羽幼鸟",
+      alt: "睁着大眼睛的赤羽幼鸟",
+    },
+    {
+      stageIndex: 3,
+      completedLevels: 12,
+      id: "young-bird",
+      column: 0,
+      row: 1,
+      name: "火羽雏鸟",
+      alt: "长出火焰尾羽的朱雀雏鸟",
+    },
+    {
+      stageIndex: 4,
+      completedLevels: 20,
+      id: "teen-zhuque",
+      column: 1,
+      row: 1,
+      name: "朱雀少年",
+      alt: "展开红金羽翼的少年朱雀",
+    },
+    {
+      stageIndex: 5,
+      completedLevels: 30,
+      id: "zhuque",
+      column: 2,
+      row: 1,
+      name: "神兽朱雀",
+      alt: "展开红金羽翼的神兽朱雀",
+    },
+  ])("正确渲染 $name 的精灵格与中文替代文本", (stage) => {
+    const view = renderIntoDocument(
+      petState(stage.stageIndex, stage.completedLevels),
+      "large",
+    );
+
+    expect(view.dataset.petStage).toBe(stage.id);
+    expect(view.style.getPropertyValue("--pet-column")).toBe(String(stage.column));
+    expect(view.style.getPropertyValue("--pet-row")).toBe(String(stage.row));
+    expect(view.querySelector(".pet-name")?.textContent).toBe(stage.name);
+    expect(view.querySelector(".pet-art[role='img']")?.getAttribute("aria-label")).toBe(
+      stage.alt,
+    );
+  });
+
+  it("最终朱雀显示完全觉醒状态且不再预告下一阶段", () => {
+    const state = petState(5, 30);
+    const view = renderIntoDocument(state, "large");
+
+    expect(state.nextStage).toBeUndefined();
+    expect(view.querySelector(".pet-message")?.textContent).toBe("朱雀已经完全觉醒");
+    expect(view.querySelector(".pet-message")?.textContent).not.toContain("成长为");
+    expect(view.querySelector("[role='progressbar']")?.getAttribute("aria-valuenow")).toBe(
+      "30",
+    );
+    expect(view.style.getPropertyValue("--pet-progress")).toBe("100%");
   });
 });
