@@ -38,7 +38,7 @@ export function normalizePinyin(value: string): string {
     .replace(/[^a-z]/g, "");
 }
 
-export function pairHanziWithPinyin(hanzi: string, pinyin: string[]): PinyinPair[] {
+export function pairHanziWithPinyin(hanzi: string, pinyin: readonly string[]): PinyinPair[] {
   const characters = [...hanzi];
   if (characters.length !== pinyin.length) {
     throw new Error("汉字与拼音数量不一致");
