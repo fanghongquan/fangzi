@@ -6,7 +6,7 @@
 
 **Architecture:** Derive pet growth from the existing validated `Progress.levels` records instead of storing a second counter. Keep stage data and pure growth calculations outside the renderer, add a reusable pet-view helper, and let `app.ts` place the same state on the home, map, play, and result screens. Ship one local 3×2 illustrated sprite sheet so every stage works offline and shares one visual identity.
 
-**Tech Stack:** TypeScript, Vite, Vitest, Playwright, HTML/CSS, local PNG/WebP artwork, browser LocalStorage.
+**Tech Stack:** TypeScript, Vite, Vitest, Playwright, HTML/CSS, local WebP artwork, browser LocalStorage.
 
 ---
 
@@ -17,7 +17,7 @@
 - Create `src/ui/pet-view.ts`: reusable accessible pet markup for large, compact, and avatar displays.
 - Create `tests/pet.test.ts`: stage boundary, deduplication, invalid-key, and final-stage tests.
 - Create `tests/pet-view.test.ts`: rendering contract for stage name, progress, and final message.
-- Create `public/pets/zhuque-evolution.png`: local 3-column × 2-row pet evolution artwork.
+- Create `public/pets/zhuque-evolution.webp`: local 3-column × 2-row pet evolution artwork.
 - Modify `src/app.ts`: place pet views on all screens and detect stage changes after a passed level.
 - Modify `src/style.css`: pet den, sprite cropping, progress bar, evolution animation, mobile layout, and reduced-motion behavior.
 - Modify `tests/app.test.ts`: visible pet and evolution-result integration tests.
@@ -100,7 +100,7 @@ export const PET_STAGES: readonly PetStage[] = [
   { id: "hatchling", name: "赤羽幼鸟", threshold: 6, alt: "刚刚破壳的赤羽幼鸟", spriteColumn: 2, spriteRow: 0 },
   { id: "young-bird", name: "火羽雏鸟", threshold: 12, alt: "长出火焰尾羽的朱雀雏鸟", spriteColumn: 0, spriteRow: 1 },
   { id: "teen-zhuque", name: "朱雀少年", threshold: 20, alt: "展开红金羽翼的少年朱雀", spriteColumn: 1, spriteRow: 1 },
-  { id: "zhuque", name: "神兽朱雀", threshold: 30, alt: "在火焰光环中完全觉醒的神兽朱雀", spriteColumn: 2, spriteRow: 1 },
+  { id: "zhuque", name: "神兽朱雀", threshold: 30, alt: "展开红金羽翼的神兽朱雀", spriteColumn: 2, spriteRow: 1 },
 ];
 ```
 
@@ -164,7 +164,7 @@ git commit -m "feat: add Zhuque pet growth model"
 **Files:**
 - Create: `src/ui/pet-view.ts`
 - Create: `tests/pet-view.test.ts`
-- Create: `public/pets/zhuque-evolution.png`
+- Create: `public/pets/zhuque-evolution.webp`
 
 - [ ] **Step 1: Write failing view tests**
 
@@ -202,7 +202,17 @@ Expected: FAIL because `src/ui/pet-view.ts` does not exist.
 
 Generate one 3×2 image with exactly six equal cells and no text. Stage order is left-to-right on the first row, then left-to-right on the second row: 灵蛋、裂纹灵蛋、赤羽幼鸟、火羽雏鸟、朱雀少年、神兽朱雀. Keep the same eyes, flame-shaped forehead mark, red-gold palette, dark-green outline, warm paper background, and children’s picture-book rendering in every cell.
 
-Save the result as `public/pets/zhuque-evolution.png`. Verify it is a valid image and that each character remains centered inside its cell.
+Save the result as `public/pets/zhuque-evolution.webp`. Verify it is a valid WebP image, remains 1536×1024, is smaller than 500 KB, and keeps each character centered inside its cell.
+
+Run:
+
+```bash
+file public/pets/zhuque-evolution.webp
+sips -g pixelWidth -g pixelHeight -g format public/pets/zhuque-evolution.webp
+test "$(stat -f '%z' public/pets/zhuque-evolution.webp)" -lt 500000
+```
+
+Expected: WebP format, 1536×1024 pixels, and a byte size below 500,000.
 
 - [ ] **Step 4: Implement accessible reusable markup**
 
@@ -236,7 +246,7 @@ Expected: both files PASS.
 Commit:
 
 ```bash
-git add public/pets/zhuque-evolution.png src/ui/pet-view.ts tests/pet-view.test.ts
+git add public/pets/zhuque-evolution.webp src/ui/pet-view.ts tests/pet-view.test.ts
 git commit -m "feat: add illustrated Zhuque pet view"
 ```
 
@@ -292,11 +302,11 @@ In `renderPlay()`, put `${renderPetView(getPetState(progress), "avatar")}` insid
 
 - [ ] **Step 4: Add sprite and layout styles**
 
-Add CSS using the local file path `${import.meta.env.BASE_URL}` through an inline `--pet-image` style on the rendered root, or use `background-image: url('/fangzi/pets/zhuque-evolution.png')` for this repository deployment. The sprite must use:
+Add CSS using the local file path `${import.meta.env.BASE_URL}` through an inline `--pet-image` style on the rendered root, or use `background-image: url('/fangzi/pets/zhuque-evolution.webp')` for this repository deployment. The sprite must use:
 
 ```css
 .pet-art {
-  background-image: url('/fangzi/pets/zhuque-evolution.png');
+  background-image: url('/fangzi/pets/zhuque-evolution.webp');
   background-size: 300% 200%;
   background-position: calc(var(--pet-column) * 50%) calc(var(--pet-row) * 100%);
   background-repeat: no-repeat;
@@ -395,7 +405,7 @@ git commit -m "feat: celebrate Zhuque pet evolution"
 - Modify: `e2e/adventure.spec.ts`
 - Modify: `README.md`
 - Modify: `docs/index.html`
-- Create/update: `docs/pets/zhuque-evolution.png`
+- Create/update: `docs/pets/zhuque-evolution.webp`
 - Create/update: `docs/assets/index-*.css`
 - Create/update: `docs/assets/index-*.js`
 
@@ -421,11 +431,13 @@ Run:
 npm test
 npm run typecheck
 npm run build
+file docs/pets/zhuque-evolution.webp
+test -z "$(find docs/pets -maxdepth 1 -name '*.png' -print -quit)"
 npm run test:e2e -- --reporter=list
 git diff --check
 ```
 
-Expected: all unit tests PASS, typecheck exits 0, Vite writes a successful `docs/` build, effective desktop/mobile flows PASS, and `git diff --check` is silent.
+Expected: all unit tests PASS, typecheck exits 0, Vite writes a successful `docs/` build containing the WebP sprite and no PNG fallback, effective desktop/mobile flows PASS, and `git diff --check` is silent.
 
 - [ ] **Step 5: Inspect desktop and phone screenshots**
 
