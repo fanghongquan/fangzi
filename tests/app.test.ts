@@ -25,6 +25,24 @@ function completeLevel(levelId: number): void {
   }
 }
 
+function seedProgress(
+  unlockedLevel: number,
+  completedLevels: readonly number[] = [],
+): void {
+  window.localStorage.setItem(
+    "hanzi-adventure-progress",
+    JSON.stringify({
+      version: 1,
+      unlockedLevel,
+      levels: Object.fromEntries(
+        completedLevels.map((levelId) => [String(levelId), { stars: 3, accuracy: 100 }]),
+      ),
+      sound: true,
+      recentLevel: completedLevels.at(-1) ?? unlockedLevel,
+    }),
+  );
+}
+
 describe("中文打字大冒险页面", () => {
   let app: TypingApp;
 
@@ -50,14 +68,46 @@ describe("中文打字大冒险页面", () => {
     expect(document.querySelector(".home-screen [data-pet-stage='egg']")).not.toBeNull();
   });
 
-  it("新进度只显示朱雀篇三十关，青龙篇尚未解锁", () => {
+  it("从篇章配置显示四个按钮，新进度只开放朱雀篇三十关", () => {
     app.renderMap();
     expect(document.querySelectorAll("[data-world]")).toHaveLength(5);
     expect(document.querySelectorAll("[data-level]")).toHaveLength(30);
+    expect(
+      [...document.querySelectorAll<HTMLButtonElement>("[data-chapter]")].map((button) => ({
+        chapter: button.dataset.chapter,
+        pressed: button.getAttribute("aria-pressed"),
+        disabled: button.disabled,
+      })),
+    ).toEqual([
+      { chapter: "zhuque", pressed: "true", disabled: false },
+      { chapter: "qinglong", pressed: "false", disabled: true },
+      { chapter: "baihu", pressed: "false", disabled: true },
+      { chapter: "xuanwu", pressed: "false", disabled: true },
+    ]);
     expect(document.querySelector<HTMLButtonElement>("[data-chapter='zhuque']")?.getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector<HTMLButtonElement>("[data-chapter='qinglong']")?.disabled).toBe(true);
+    expect(document.querySelector("[data-chapter='baihu']")?.textContent).toContain("完成第60关后开启");
+    expect(document.querySelector("[data-chapter='xuanwu']")?.textContent).toContain("完成第90关后开启");
     expect(document.querySelector<HTMLButtonElement>("[data-level='1']")?.disabled).toBe(false);
     expect(document.querySelector<HTMLButtonElement>("[data-level='2']")?.disabled).toBe(true);
+  });
+
+  it("第61关前禁用白虎篇，第91关前禁用玄武篇", () => {
+    app.destroy();
+    seedProgress(60);
+    app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
+    app.renderMap();
+
+    expect(document.querySelector<HTMLButtonElement>("[data-chapter='baihu']")?.disabled).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>("[data-chapter='xuanwu']")?.disabled).toBe(true);
+
+    app.destroy();
+    seedProgress(90);
+    app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
+    app.renderMap();
+
+    expect(document.querySelector<HTMLButtonElement>("[data-chapter='baihu']")?.disabled).toBe(false);
+    expect(document.querySelector<HTMLButtonElement>("[data-chapter='xuanwu']")?.disabled).toBe(true);
   });
 
   it("完成朱雀篇的旧存档直接打开青龙篇和第31关", () => {
@@ -83,6 +133,34 @@ describe("中文打字大冒险页面", () => {
     expect(document.querySelector("[data-level='30']")).toBeNull();
   });
 
+  it("完成第60关的旧存档默认打开白虎篇和第61关", () => {
+    app.destroy();
+    seedProgress(60, [60]);
+    app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
+    app.renderMap();
+
+    expect(document.querySelector<HTMLButtonElement>("[data-chapter='baihu']")?.disabled).toBe(false);
+    expect(document.querySelector<HTMLButtonElement>("[data-chapter='baihu']")?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector("[data-pet-species='baihu'][data-pet-stage='tiger-seal']")).not.toBeNull();
+    expect(document.querySelectorAll("[data-level]")).toHaveLength(30);
+    expect(document.querySelector<HTMLButtonElement>("[data-level='61']")?.disabled).toBe(false);
+    expect(document.querySelector("[data-level='60']")).toBeNull();
+  });
+
+  it("完成第90关的旧存档默认打开玄武篇和第91关", () => {
+    app.destroy();
+    seedProgress(90, [90]);
+    app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
+    app.renderMap();
+
+    expect(document.querySelector<HTMLButtonElement>("[data-chapter='xuanwu']")?.disabled).toBe(false);
+    expect(document.querySelector<HTMLButtonElement>("[data-chapter='xuanwu']")?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector("[data-pet-species='xuanwu'][data-pet-stage='xuanwu-shell']")).not.toBeNull();
+    expect(document.querySelectorAll("[data-level]")).toHaveLength(30);
+    expect(document.querySelector<HTMLButtonElement>("[data-level='91']")?.disabled).toBe(false);
+    expect(document.querySelector("[data-level='90']")).toBeNull();
+  });
+
   it("已解锁时可以在青龙篇和朱雀篇之间切换", () => {
     app.destroy();
     window.localStorage.setItem(
@@ -105,6 +183,49 @@ describe("中文打字大冒险页面", () => {
     expect(document.querySelector("[data-pet-species='zhuque']")).not.toBeNull();
   });
 
+  it("切换白虎篇时只显示本篇第61至90关", () => {
+    app.destroy();
+    seedProgress(91, [30, 60, 90]);
+    app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
+    app.renderMap();
+
+    document.querySelector<HTMLButtonElement>("[data-chapter='baihu']")?.click();
+
+    expect(document.querySelectorAll("[data-level]")).toHaveLength(30);
+    expect(document.querySelector("[data-level='61']")).not.toBeNull();
+    expect(document.querySelector("[data-level='90']")).not.toBeNull();
+    expect(document.querySelector("[data-level='60']")).toBeNull();
+    expect(document.querySelector("[data-level='91']")).toBeNull();
+    expect(document.querySelector("[data-pet-species='baihu']")).not.toBeNull();
+    expect(document.querySelector("[data-chapter='baihu']")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("首页展示最新解锁的宠物和此前完整篇章的图鉴徽章", () => {
+    app.destroy();
+    seedProgress(91, [30, 60, 90]);
+    app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
+    app.renderHome();
+
+    expect(document.querySelector(".home-screen [data-pet-species='xuanwu']")).not.toBeNull();
+    expect(
+      [...document.querySelectorAll<HTMLElement>("[data-completed-chapter]")].map(
+        (badge) => badge.dataset.completedChapter,
+      ),
+    ).toEqual(["zhuque", "qinglong", "baihu"]);
+    expect(document.body.textContent).toContain("第四篇章 · 玄武镇海");
+  });
+
+  it("首页不把只完成部分关卡的篇章当成已完成", () => {
+    app.destroy();
+    seedProgress(61, [30, 31, 32]);
+    app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
+    app.renderHome();
+
+    expect(document.querySelector("[data-completed-chapter='zhuque']")).not.toBeNull();
+    expect(document.querySelector("[data-completed-chapter='qinglong']")).toBeNull();
+    expect(document.querySelector("[data-completed-chapter='baihu']")).toBeNull();
+  });
+
   it("新进度在地图展示灵蛋紧凑卡", () => {
     app.renderMap();
     expect(document.querySelector(".map-screen .pet-view--compact[data-pet-stage='egg']")).not.toBeNull();
@@ -119,17 +240,47 @@ describe("中文打字大冒险页面", () => {
     expect(document.body.textContent).toContain("直接敲拼音字母");
   });
 
+  it("长目标与标点使用精确DOM类，空拼音不渲染占位内容", () => {
+    app.startLevel(64);
+
+    const target = document.querySelector(".target-word");
+    const punctuationUnits = [
+      ...document.querySelectorAll<HTMLElement>(".target-unit--punctuation"),
+    ];
+    expect(target?.classList.contains("target-word--long")).toBe(true);
+    expect(target?.classList.contains("target-word--passage")).toBe(false);
+    expect(punctuationUnits.map((unit) => unit.textContent?.trim())).toEqual(["，", "。"]);
+    expect(punctuationUnits.every((unit) => unit.querySelector(".target-pinyin") === null)).toBe(true);
+    expect(document.querySelectorAll(".target-unit")).toHaveLength(10);
+  });
+
+  it("超过十个字符的目标使用可换行段落类", () => {
+    app.startLevel(92);
+
+    const target = document.querySelector(".target-word");
+    expect(target?.classList.contains("target-word--long")).toBe(true);
+    expect(target?.classList.contains("target-word--passage")).toBe(true);
+    expect(document.querySelectorAll(".target-unit")).toHaveLength(11);
+    expect(document.querySelector(".target-unit--punctuation .target-hanzi")?.textContent).toBe("。");
+  });
+
   it("新进度在游戏标题展示当前灵蛋头像", () => {
     app.startLevel(1);
     expect(document.querySelector(".play-screen .level-heading [role='img'][aria-label='当前宠物：灵蛋']")).not.toBeNull();
   });
 
-  it("朱雀关卡显示朱雀，青龙关卡显示青龙", () => {
+  it("游戏头像按关卡分别显示朱雀、青龙、白虎和玄武", () => {
     app.startLevel(1);
     expect(document.querySelector(".play-screen [data-pet-species='zhuque']")).not.toBeNull();
 
     app.startLevel(31);
     expect(document.querySelector(".play-screen [data-pet-species='qinglong'][data-pet-stage='dragon-orb']")).not.toBeNull();
+
+    app.startLevel(61);
+    expect(document.querySelector(".play-screen [data-pet-species='baihu'][data-pet-stage='tiger-seal']")).not.toBeNull();
+
+    app.startLevel(91);
+    expect(document.querySelector(".play-screen [data-pet-species='xuanwu'][data-pet-stage='xuanwu-shell']")).not.toBeNull();
   });
 
   it("手机和平板可以点按屏幕键盘完成拼音输入", () => {
@@ -272,7 +423,50 @@ describe("中文打字大冒险页面", () => {
     completeLevel(30);
 
     expect(document.body.textContent).toContain("新的篇章已开启：青龙云海");
+    expect(document.body.textContent).toContain("下一关会遇见青龙珠，一起照顾它吧！");
+    expect(document.querySelector(".chapter-unlock")?.getAttribute("data-chapter")).toBe("qinglong");
     expect(document.querySelector<HTMLButtonElement>("[data-action='next']")).not.toBeNull();
+  });
+
+  it.each([
+    [60, "baihu", "新的篇章已开启：白虎雪岭", "下一关会遇见白虎印，陪它勇敢长大吧！"],
+    [90, "xuanwu", "新的篇章已开启：玄武海境", "下一关会遇见玄武灵甲，陪它探索大海吧！"],
+  ] as const)("首次通关第%i关时显示%s解锁信息和下一关", (levelId, chapter, title, hint) => {
+    app.destroy();
+    seedProgress(levelId);
+    app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
+
+    app.startLevel(levelId);
+    completeLevel(levelId);
+
+    const unlock = document.querySelector<HTMLElement>(`.chapter-unlock[data-chapter='${chapter}']`);
+    expect(unlock?.textContent).toContain(title);
+    expect(unlock?.textContent).toContain(hint);
+    expect(document.querySelector<HTMLButtonElement>("[data-action='next']")).not.toBeNull();
+  });
+
+  it("重玩已通关的篇章末关不会重复显示解锁信息", () => {
+    app.destroy();
+    seedProgress(61, [60]);
+    app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
+
+    app.startLevel(60);
+    completeLevel(60);
+
+    expect(document.querySelector(".chapter-unlock")).toBeNull();
+    expect(document.querySelector<HTMLButtonElement>("[data-action='next']")).not.toBeNull();
+  });
+
+  it("第120关完成后显示四象全部觉醒且不再显示下一关", () => {
+    app.destroy();
+    seedProgress(120);
+    app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
+
+    app.startLevel(120);
+    completeLevel(120);
+
+    expect(document.body.textContent).toContain("四象守护全部觉醒");
+    expect(document.querySelector<HTMLButtonElement>("[data-action='next']")).toBeNull();
   });
 
   it("中文输入法组合期间不误判，候选字上屏后完成任务", () => {
