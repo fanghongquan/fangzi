@@ -3,6 +3,9 @@ import { expect, test } from "@playwright/test";
 test("宠物贯穿冒险主链路且游戏头像保持安静", async ({ page, request }) => {
   const petAsset = await request.get("./pets/zhuque-evolution.webp");
   expect(petAsset.status()).toBe(200);
+  const faviconAsset = await request.get("./favicon.svg");
+  expect(faviconAsset.status()).toBe(200);
+  expect(faviconAsset.headers()["content-type"]).toContain("image/svg+xml");
 
   await page.goto("./");
   await expect(page.locator(".home-screen .pet-view--large[data-pet-stage='egg']")).toBeVisible();
@@ -76,6 +79,47 @@ test("第三关首次通关达到门槛时宠物进化", async ({ page }) => {
   expect(await evolvedPetArt.evaluate((art) => getComputedStyle(art).backgroundPositionY)).toBe("0%");
 });
 
+test("完成朱雀篇的旧存档可以直接开始青龙第31关", async ({ page, request }) => {
+  const petAsset = await request.get("./pets/qinglong-evolution.webp");
+  expect(petAsset.status()).toBe(200);
+
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({
+        version: 1,
+        unlockedLevel: 30,
+        levels: { "30": { stars: 3, accuracy: 100 } },
+        sound: false,
+        recentLevel: 30,
+      }),
+    );
+  });
+
+  await page.goto("./");
+  await expect(page.getByText("第二篇章 · 青龙觉醒")).toBeVisible();
+  await expect(page.locator(".home-screen [data-pet-species='qinglong'][data-pet-stage='dragon-orb']")).toBeVisible();
+  await page.getByRole("button", { name: "继续冒险" }).click();
+
+  await expect(page.locator("[data-chapter='qinglong']")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-level='31']")).toBeEnabled();
+  await page.locator("[data-level='31']").click();
+  await expect(page.locator(".play-screen [data-pet-species='qinglong']")).toBeVisible();
+
+  for (const answer of ["qingchen", "shangu", "shiqiao", "xiaolu"]) {
+    await expect(page.locator("[data-answer]")).toHaveAttribute("data-answer", answer);
+    for (const _letter of answer) await page.locator(".key--next").click();
+  }
+
+  await expect(page.getByRole("heading", { name: "闯关成功" })).toBeVisible();
+  await expect(page.locator(".pet-result")).toContainText("青龙成长值 +1");
+  const savedLevel = await page.evaluate(() => {
+    const saved = localStorage.getItem("hanzi-adventure-progress");
+    return saved ? JSON.parse(saved).levels?.["31"] : undefined;
+  });
+  expect(savedLevel).toEqual({ stars: 3, accuracy: 100 });
+});
+
 test("伙伴挑战会从拼音回合切换到汉字回合", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem(
@@ -96,12 +140,25 @@ test("伙伴挑战会从拼音回合切换到汉字回合", async ({ page }) => 
   await expect(page.locator("[data-task-progress]")).toHaveText("6 / 8");
 });
 
-test("小屏幕上目标、输入和键盘都保持可见", async ({ page }, testInfo) => {
+test("小屏幕上的青龙地图、目标和键盘都保持可见", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "手机浏览器", "仅在手机尺寸检查布局");
   await page.setViewportSize({ width: 320, height: 900 });
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({
+        version: 1,
+        unlockedLevel: 31,
+        levels: { "30": { stars: 3, accuracy: 100 } },
+        sound: false,
+        recentLevel: 31,
+      }),
+    );
+  });
   await page.goto("./");
-  await page.getByRole("button", { name: "开始冒险" }).click();
-  await page.locator("[data-level='1']").click();
+  await page.getByRole("button", { name: "继续冒险" }).click();
+  await expect(page.locator(".chapter-switcher")).toBeInViewport();
+  await page.locator("[data-level='31']").click();
 
   await expect(page.locator(".target-card")).toBeInViewport();
   await expect(page.locator(".key--next")).toBeInViewport();
