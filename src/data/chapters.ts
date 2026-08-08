@@ -44,7 +44,7 @@ export const CHAPTERS: readonly ChapterDefinition[] = Object.freeze([
     unlockLevel: 61,
     homeEyebrow: "第三篇章 · 白虎踏雪",
     unlockTitle: "新的篇章已开启：白虎雪岭",
-    unlockPetHint: "下一关会遇见白虎幼崽，陪它勇敢长大吧！",
+    unlockPetHint: "下一关会遇见白虎印，陪它勇敢长大吧！",
   }),
   Object.freeze({
     id: "xuanwu",
@@ -55,7 +55,7 @@ export const CHAPTERS: readonly ChapterDefinition[] = Object.freeze([
     unlockLevel: 91,
     homeEyebrow: "第四篇章 · 玄武镇海",
     unlockTitle: "新的篇章已开启：玄武海境",
-    unlockPetHint: "下一关会遇见玄武灵卵，陪它探索大海吧！",
+    unlockPetHint: "下一关会遇见玄武灵甲，陪它探索大海吧！",
   }),
 ]);
 

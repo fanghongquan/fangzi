@@ -38,6 +38,12 @@ describe("篇章配置", () => {
     expect(getChapter("qinglong").name).toContain("青龙");
     expect(getChapter("baihu").name).toBe("白虎·啸风雪岭");
     expect(getChapter("xuanwu").name).toBe("玄武·镇海玄境");
+    expect(getChapter("baihu").unlockPetHint).toBe(
+      "下一关会遇见白虎印，陪它勇敢长大吧！",
+    );
+    expect(getChapter("xuanwu").unlockPetHint).toBe(
+      "下一关会遇见玄武灵甲，陪它探索大海吧！",
+    );
 
     for (const chapter of CHAPTERS) {
       expect(chapter.subtitle.length).toBeGreaterThan(0);
