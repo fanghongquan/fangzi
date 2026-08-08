@@ -2,6 +2,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { levels } from "../src/data/levels";
 import { createTypingApp, type TypingApp } from "../src/app";
 
+function completePinyinLevel(levelId: number): void {
+  for (const task of levels[levelId - 1]?.tasks ?? []) {
+    for (const key of task.answer) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+    }
+  }
+}
+
 describe("中文打字大冒险页面", () => {
   let app: TypingApp;
 
@@ -71,15 +79,67 @@ describe("中文打字大冒险页面", () => {
 
   it("拼音输入完成整关后显示结算并保存进度", () => {
     app.startLevel(1);
-    for (const task of levels[0]?.tasks ?? []) {
-      for (const key of task.answer) {
-        window.dispatchEvent(new KeyboardEvent("keydown", { key }));
-      }
-    }
+    completePinyinLevel(1);
     expect(document.body.textContent).toContain("闯关成功");
     expect(JSON.parse(window.localStorage.getItem("hanzi-adventure-progress") ?? "{}").unlockedLevel).toBe(
       2,
     );
+  });
+
+  it("完成第3关跨过成长门槛时庆祝宠物进化并展示新阶段", () => {
+    app.destroy();
+    window.localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({
+        version: 1,
+        unlockedLevel: 3,
+        levels: {
+          "1": { stars: 2, accuracy: 90 },
+          "2": { stars: 2, accuracy: 90 },
+        },
+        sound: true,
+        recentLevel: 2,
+      }),
+    );
+    app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
+
+    app.startLevel(3);
+    completePinyinLevel(3);
+
+    const petResult = document.querySelector(".pet-result");
+    expect(petResult).not.toBeNull();
+    expect(document.querySelector(".pet-result.pet-evolution")).not.toBeNull();
+    expect(document.querySelector(".pet-result [data-pet-stage='cracked-egg']")).not.toBeNull();
+    expect(petResult!.textContent).toContain("宠物进化！");
+    expect(petResult!.textContent).toContain("裂纹灵蛋");
+  });
+
+  it("首次通关只提示成长值增加，不显示进化庆祝", () => {
+    app.startLevel(1);
+    completePinyinLevel(1);
+
+    const petResult = document.querySelector(".pet-result");
+    expect(petResult).not.toBeNull();
+    expect(petResult!.textContent).toContain("成长值 +1");
+    expect(petResult!.textContent).not.toContain("宠物进化！");
+    expect(document.querySelector(".pet-evolution")).toBeNull();
+  });
+
+  it("重玩已通关关卡提示不会重复增长", () => {
+    app.startLevel(1);
+    completePinyinLevel(1);
+    document.querySelector<HTMLButtonElement>("[data-action='replay']")?.click();
+    completePinyinLevel(1);
+
+    const petResult = document.querySelector(".pet-result");
+    expect(petResult).not.toBeNull();
+    expect(petResult!.textContent).toContain("本关已经通关过");
+    expect(petResult!.textContent).not.toContain("成长值 +1");
+    expect(
+      Object.keys(
+        JSON.parse(window.localStorage.getItem("hanzi-adventure-progress") ?? "{}").levels ?? {},
+      ),
+    ).toHaveLength(1);
   });
 
   it("中文输入法组合期间不误判，候选字上屏后完成任务", () => {

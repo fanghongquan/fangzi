@@ -338,10 +338,21 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     const stars = starsForAccuracy(accuracy);
     const passed = canPass(accuracy);
     const elapsedSeconds = Math.max(1, Math.round((performance.now() - levelStartedAt) / 1000));
+    const beforePet = getPetState(progress);
     if (passed) {
       progress = recordLevelResult(progress, level.id, stars, accuracy);
       saveProgress();
     }
+    const afterPet = getPetState(progress);
+    const evolved = passed && beforePet.stage.id !== afterPet.stage.id;
+    const gainedGrowth = passed && afterPet.completedLevels > beforePet.completedLevels;
+    const petResultMessage = evolved
+      ? "宠物进化！"
+      : gainedGrowth
+        ? "成长值 +1"
+        : passed
+          ? "本关已经通关过"
+          : "宠物等待你再次挑战";
     resetPageScroll();
     const world = getWorld(level.worldId);
     root.innerHTML = `
@@ -352,6 +363,10 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
         <div class="result-animal" aria-hidden="true">${world?.animal ?? "🐼"}</div>
         <div class="result-stars" aria-label="获得${stars}颗星">${"★".repeat(stars)}${"☆".repeat(3 - stars)}</div>
         <p class="result-message">${passed ? "你认真地完成了这一段旅程！" : "慢一点、看清拼音，就会越来越熟练。"}</p>
+        <div class="pet-result ${evolved ? "pet-evolution" : ""}">
+          <strong>${petResultMessage}</strong>
+          ${renderPetView(afterPet, "compact")}
+        </div>
         <div class="result-data">
           <div><b>${accuracy}%</b><span>正确率</span></div>
           <div><b>${level.tasks.length}</b><span>完成词语</span></div>

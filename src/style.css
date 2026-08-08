@@ -355,6 +355,11 @@ button:focus-visible, input:focus-visible { outline: 4px solid #ffba43; outline-
 .result-animal { margin: 24px 0 4px; font-size: 84px; filter: drop-shadow(5px 7px 0 rgba(23,54,43,.14)); }
 .result-stars { color: #e99a17; font-size: clamp(34px, 7vw, 54px); letter-spacing: 8px; }
 .result-message { color: var(--muted); font-size: 1.05rem; }
+.pet-result { width: min(100%, 560px); margin: 10px 0 4px; }
+.pet-result > strong { display: block; color: var(--berry); font-size: 1.15rem; }
+.pet-result .pet-view--compact { margin: 10px 0 0; text-align: left; }
+.pet-evolution > strong { color: #b84935; font-size: 1.3rem; }
+.pet-evolution .pet-view .pet-art { animation: pet-evolve 900ms cubic-bezier(.18,.82,.28,1.18) both; }
 .result-data { display: grid; grid-template-columns: repeat(3, minmax(90px, 150px)); gap: 12px; margin: 20px 0 26px; }
 .result-data div { padding: 16px 10px; border: 2px solid var(--ink); border-radius: 17px; background: var(--paper); box-shadow: 4px 5px 0 rgba(23,54,43,.14); }
 .result-data b, .result-data span { display: block; }.result-data b { font-size: 1.35rem; }.result-data span { margin-top: 4px; color: var(--muted); font-size: .78rem; }
@@ -366,6 +371,11 @@ button:focus-visible, input:focus-visible { outline: 4px solid #ffba43; outline-
 @keyframes pop-in { from { opacity: 0; transform: scale(.7) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
 @keyframes pet-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.025); } }
 @keyframes pet-wobble { 0%, 72%, 100% { transform: rotate(0); } 80% { transform: rotate(-1.4deg); } 90% { transform: rotate(1.4deg); } }
+@keyframes pet-evolve {
+  0% { filter: brightness(1) drop-shadow(0 0 0 rgba(255, 184, 61, 0)); transform: translateY(10px) scale(.88); }
+  48% { filter: brightness(1.18) drop-shadow(0 0 18px rgba(255, 184, 61, .86)); transform: translateY(-8px) scale(1.08); }
+  100% { filter: brightness(1) drop-shadow(0 0 0 rgba(255, 184, 61, 0)); transform: translateY(0) scale(1); }
+}
 
 @media (max-width: 760px) {
   .home-screen { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 24px; }
