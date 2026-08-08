@@ -178,6 +178,12 @@ function noteFrequencies(context: FakeAudioContext): number[] {
   );
 }
 
+function noteStarts(context: FakeAudioContext): number[] {
+  return context.oscillators.map(
+    (oscillator) => oscillator.starts[0] ?? Number.NaN,
+  );
+}
+
 describe("打字音效控制器", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -300,6 +306,11 @@ describe("打字音效控制器", () => {
       659.25,
       783.99,
     ]);
+    const starts = noteStarts(context);
+    for (let index = 1; index < starts.length; index += 1) {
+      expect(starts[index]!).toBeGreaterThan(starts[index - 1]!);
+    }
+    expect(context.currentTimeReads).toBe(1);
   });
 
   it("flush 期间新增的请求排在当前批次末尾且不会遗漏", async () => {
@@ -340,10 +351,15 @@ describe("打字音效控制器", () => {
       ...Array<number>(16).fill(330),
       ...Array<number>(16).fill(260),
     ]);
+    const starts = noteStarts(context);
+    expect(new Set(starts)).toHaveLength(32);
+    for (let index = 1; index < starts.length; index += 1) {
+      expect(starts[index]!).toBeGreaterThan(starts[index - 1]!);
+    }
   });
 
   it("resume 成功时丢弃超过 300ms 的请求并保留新请求", async () => {
-    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const now = vi.spyOn(globalThis.performance, "now").mockReturnValue(1_000);
     const context = new FakeAudioContext();
     context.state = "suspended";
     context.resumeDeferred = deferred<void>();
@@ -356,6 +372,24 @@ describe("打字音效控制器", () => {
     await flushPromises();
 
     expect(noteFrequencies(context)).toEqual([330]);
+  });
+
+  it("恢复批次中过关音后的键音避开三音阶主要时段", async () => {
+    const context = new FakeAudioContext();
+    context.state = "suspended";
+    context.resumeDeferred = deferred<void>();
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+
+    sound.playLevelComplete();
+    sound.playKey("correct");
+    context.resumeDeferred.resolve(undefined);
+    await flushPromises();
+
+    expect(noteFrequencies(context)).toEqual([523.25, 659.25, 783.99, 440]);
+    const starts = noteStarts(context);
+    expect(starts[1]! - starts[0]!).toBeCloseTo(0.07, 5);
+    expect(starts[2]! - starts[0]!).toBeCloseTo(0.14, 5);
+    expect(starts[3]! - starts[0]!).toBeCloseTo(0.26, 5);
   });
 
   it("interrupted 上下文恢复成功前不播放，成功后播放整批", async () => {

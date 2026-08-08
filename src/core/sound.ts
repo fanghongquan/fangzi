@@ -8,7 +8,7 @@ export interface SoundController {
 }
 
 type AudioContextFactory = () => AudioContext | undefined;
-type Playback = (context: AudioContext) => void;
+type Playback = (context: AudioContext, start: number) => number;
 
 interface PendingPlayback {
   readonly context: AudioContext;
@@ -27,6 +27,8 @@ const LEVEL_COMPLETE_NOTES = [523.25, 659.25, 783.99] as const;
 const MAX_PENDING_PLAYBACKS = 128;
 const MAX_RESUMED_PLAYBACKS = 32;
 const PENDING_PLAYBACK_TTL_MS = 300;
+const KEY_PLAYBACK_SPACING = 0.04;
+const LEVEL_COMPLETE_PLAYBACK_SPACING = 0.26;
 
 function defaultAudioContextFactory(): AudioContext | undefined {
   if (typeof window === "undefined" || typeof window.AudioContext !== "function") {
@@ -64,7 +66,7 @@ export function createSoundController(
     if (pendingPlaybacks.length >= MAX_PENDING_PLAYBACKS) pendingPlaybacks.shift();
     pendingPlaybacks.push({
       context: audioContext,
-      enqueuedAt: Date.now(),
+      enqueuedAt: globalThis.performance.now(),
       epoch: lifecycleEpoch,
       play,
     });
@@ -92,7 +94,7 @@ export function createSoundController(
   }
 
   function preparePendingBatch(audioContext: AudioContext, remaining: number): void {
-    const now = Date.now();
+    const now = globalThis.performance.now();
     for (let index = pendingPlaybacks.length - 1; index >= 0; index -= 1) {
       const pending = pendingPlaybacks[index]!;
       if (
@@ -121,6 +123,15 @@ export function createSoundController(
     if (flushingContext === audioContext) return;
     flushingContext = audioContext;
     let remaining = MAX_RESUMED_PLAYBACKS;
+    let nextStart: number;
+
+    try {
+      nextStart = audioContext.currentTime;
+    } catch {
+      clearPending(audioContext);
+      flushingContext = undefined;
+      return;
+    }
 
     try {
       while (remaining > 0) {
@@ -134,7 +145,7 @@ export function createSoundController(
           clearPending(audioContext);
           return;
         }
-        pending.play(audioContext);
+        nextStart = pending.play(audioContext, nextStart);
         remaining -= 1;
       }
       clearPending(audioContext);
@@ -206,7 +217,11 @@ export function createSoundController(
       return;
     }
 
-    play(audioContext);
+    try {
+      play(audioContext, audioContext.currentTime);
+    } catch {
+      // Reading the audio clock can fail on an unavailable context.
+    }
   }
 
   function playToneAt(
@@ -234,28 +249,25 @@ export function createSoundController(
     }
   }
 
-  function playKeyNow(audioContext: AudioContext, kind: KeySoundKind): void {
-    try {
-      playToneAt(audioContext, KEY_FREQUENCIES[kind], audioContext.currentTime, 0.04);
-    } catch {
-      // Reading the audio clock can fail on an unavailable context.
-    }
+  function playKeyNow(
+    audioContext: AudioContext,
+    kind: KeySoundKind,
+    start: number,
+  ): number {
+    playToneAt(audioContext, KEY_FREQUENCIES[kind], start, 0.04);
+    return start + KEY_PLAYBACK_SPACING;
   }
 
-  function playLevelCompleteNow(audioContext: AudioContext): void {
-    try {
-      const baseTime = audioContext.currentTime;
-      LEVEL_COMPLETE_NOTES.forEach((frequency, index) => {
-        playToneAt(audioContext, frequency, baseTime + index * 0.07, 0.12);
-      });
-    } catch {
-      // Reading the audio clock can fail on an unavailable context.
-    }
+  function playLevelCompleteNow(audioContext: AudioContext, start: number): number {
+    LEVEL_COMPLETE_NOTES.forEach((frequency, index) => {
+      playToneAt(audioContext, frequency, start + index * 0.07, 0.12);
+    });
+    return start + LEVEL_COMPLETE_PLAYBACK_SPACING;
   }
 
   return {
     playKey(kind): void {
-      requestPlayback((audioContext) => playKeyNow(audioContext, kind));
+      requestPlayback((audioContext, start) => playKeyNow(audioContext, kind, start));
     },
 
     playLevelComplete(): void {
