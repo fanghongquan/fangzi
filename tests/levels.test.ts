@@ -3,12 +3,14 @@ import { levels, worlds } from "../src/data/levels";
 import { normalizePinyin } from "../src/core/pinyin";
 
 describe("关卡数据", () => {
-  it("五个世界各六关且编号连续", () => {
-    expect(worlds).toHaveLength(5);
-    expect(levels).toHaveLength(30);
+  it("两个篇章共十个世界、六十关且编号连续", () => {
+    expect(worlds).toHaveLength(10);
+    expect(levels).toHaveLength(60);
     expect(levels.map((level) => level.id)).toEqual(
-      Array.from({ length: 30 }, (_, index) => index + 1),
+      Array.from({ length: 60 }, (_, index) => index + 1),
     );
+    expect(worlds.filter((world) => world.chapter === "zhuque")).toHaveLength(5);
+    expect(worlds.filter((world) => world.chapter === "qinglong")).toHaveLength(5);
 
     for (const world of worlds) {
       expect(levels.filter((level) => level.worldId === world.id)).toHaveLength(6);

@@ -9,6 +9,7 @@ export interface TypingTask {
 
 export interface World {
   id: string;
+  chapter: "zhuque" | "qinglong";
   name: string;
   animal: string;
   color: string;
