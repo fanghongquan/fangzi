@@ -68,20 +68,16 @@ describe("本地进度", () => {
     expect(migrated.levels["91"]).toBeUndefined();
   });
 
-  it("里程碑关卡为0星时不触发迁移解锁", () => {
+  it.each([30, 60, 90])("第%d关为0星时不触发迁移解锁", (level) => {
     const stored = JSON.stringify({
       version: 1,
-      unlockedLevel: 90,
-      recentLevel: 90,
+      unlockedLevel: level,
+      recentLevel: level,
       sound: true,
-      levels: {
-        "30": { stars: 0, accuracy: 0 },
-        "60": { stars: 0, accuracy: 81 },
-        "90": { stars: 0, accuracy: 100 },
-      },
+      levels: { [String(level)]: { stars: 0, accuracy: 100 } },
     });
 
-    expect(parseProgress(stored).unlockedLevel).toBe(90);
+    expect(parseProgress(stored).unlockedLevel).toBe(level);
   });
 
   it("记录并解析第120关，但通过后不会解锁第121关", () => {
