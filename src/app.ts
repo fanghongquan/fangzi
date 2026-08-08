@@ -56,6 +56,7 @@ export function createTypingApp(
   let isComposing = false;
   let levelStartedAt = 0;
   let lastMode: TypingTask["mode"] | undefined;
+  let destroyed = false;
 
   try {
     progress = parseProgress(storage.getItem(STORAGE_KEY));
@@ -65,6 +66,7 @@ export function createTypingApp(
   }
 
   const sound = providedSound ?? createSoundController(progress.sound);
+  sound.setEnabled(progress.sound);
 
   let selectedChapter: ChapterId = latestUnlockedChapter(progress.unlockedLevel).id;
 
@@ -370,6 +372,7 @@ export function createTypingApp(
   }
 
   function handleKeydown(event: KeyboardEvent): void {
+    if (event.target instanceof Element && event.target.closest("button")) return;
     if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.key === "Escape") {
       renderMap();
@@ -540,6 +543,8 @@ export function createTypingApp(
     renderMap,
     startLevel,
     destroy() {
+      if (destroyed) return;
+      destroyed = true;
       root.removeEventListener("click", handleClick);
       window.removeEventListener("keydown", handleKeydown);
       sound.destroy();

@@ -566,6 +566,37 @@ describe("打字声音反馈", () => {
     expect(sound.playKey).toHaveBeenCalledWith("correct");
   });
 
+  it("按钮上的回车冒泡不发声，按钮点击仍只走自身动作", () => {
+    app!.startLevel(1);
+    const mapButton = document.querySelector<HTMLButtonElement>("[data-action='map']")!;
+
+    mapButton.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+
+    expect(sound.playKey).not.toHaveBeenCalled();
+    expect(document.querySelector(".play-screen")).not.toBeNull();
+
+    mapButton.click();
+    expect(sound.playKey).not.toHaveBeenCalled();
+    expect(document.querySelector(".map-screen")).not.toBeNull();
+  });
+
+  it("屏幕字母按钮及其子元素的回车冒泡不会和点击反馈双响", () => {
+    app!.startLevel(1);
+    const keyButton = document.querySelector<HTMLButtonElement>(".key--next")!;
+    const child = document.createElement("span");
+    keyButton.append(child);
+
+    keyButton.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+    child.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+
+    expect(sound.playKey).not.toHaveBeenCalled();
+    expect(document.querySelector(".answer-track b")?.textContent).toBe("");
+
+    keyButton.click();
+    expect(sound.playKey).toHaveBeenCalledTimes(1);
+    expect(sound.playKey).toHaveBeenCalledWith("correct");
+  });
+
   it("汉字模式只给可发声物理键播放中性反馈", () => {
     app!.startLevel(4);
 
@@ -614,7 +645,50 @@ describe("打字声音反馈", () => {
     completePinyinLevel(1);
 
     expect(document.body.textContent).toContain("再试一次");
+    const accuracy = Number.parseInt(
+      document.querySelector<HTMLElement>(".result-data div:first-child b")?.textContent ?? "100",
+      10,
+    );
+    expect(accuracy).toBeLessThan(80);
+    expect(document.querySelector(".result-stars")?.getAttribute("aria-label")).toBe("获得0颗星");
     expect(sound.playLevelComplete).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem("hanzi-adventure-progress")).toBeNull();
+
+    document.querySelector<HTMLButtonElement>("[data-action='map']")?.click();
+    expect(document.querySelector<HTMLButtonElement>("[data-level='2']")?.disabled).toBe(true);
+  });
+
+  it("注入声音控制器时立即同步静音存档且首键仍由应用路由", () => {
+    app!.destroy();
+    app = undefined;
+    window.localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({
+        version: 1,
+        unlockedLevel: 1,
+        levels: {},
+        sound: false,
+        recentLevel: 1,
+      }),
+    );
+    sound = {
+      playKey: vi.fn(),
+      playLevelComplete: vi.fn(),
+      setEnabled: vi.fn(),
+      destroy: vi.fn(),
+    };
+
+    app = createTypingApp(
+      document.querySelector<HTMLElement>("#app")!,
+      window.localStorage,
+      sound,
+    );
+    app.startLevel(1);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "m" }));
+
+    expect(sound.setEnabled).toHaveBeenCalledTimes(1);
+    expect(sound.setEnabled).toHaveBeenCalledWith(false);
+    expect(sound.playKey).toHaveBeenCalledWith("correct");
   });
 
   it("声音按钮同步控制器状态并立即保存", () => {
@@ -635,6 +709,7 @@ describe("打字声音反馈", () => {
   it("销毁应用时销毁声音控制器一次", () => {
     const currentSound = sound;
 
+    app!.destroy();
     app!.destroy();
     app = undefined;
 
