@@ -1,5 +1,21 @@
 import { expect, test } from "@playwright/test";
 
+test("宠物贯穿冒险主链路且游戏头像保持安静", async ({ page, request }) => {
+  const petAsset = await request.get("./pets/zhuque-evolution.webp");
+  expect(petAsset.status()).toBe(200);
+
+  await page.goto("./");
+  await expect(page.locator(".home-screen .pet-view--large[data-pet-stage='egg']")).toBeVisible();
+
+  await page.getByRole("button", { name: "开始冒险" }).click();
+  await expect(page.locator(".map-screen .pet-view--compact[data-pet-stage='egg']")).toBeVisible();
+
+  await page.locator("[data-level='1']").click();
+  const avatarArt = page.locator(".play-screen .pet-view--avatar .pet-art");
+  await expect(avatarArt).toBeVisible();
+  expect(await avatarArt.evaluate((art) => getComputedStyle(art).animationName)).toBe("none");
+});
+
 test("完成首关并保存解锁进度", async ({ page }) => {
   await page.goto("./");
   await expect(page.getByRole("heading", { name: /中文打字\s*大冒险/ })).toBeVisible();

@@ -263,6 +263,7 @@ button:focus-visible, input:focus-visible { outline: 4px solid #ffba43; outline-
 
 .pet-view[data-pet-stage="egg"] .pet-art { animation: pet-breathe 2.8s ease-in-out infinite; }
 .pet-view[data-pet-stage="cracked-egg"] .pet-art { animation: pet-wobble 2.4s ease-in-out infinite; }
+.pet-view.pet-view--avatar .pet-art { animation: none; }
 
 .home-actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
 .primary-button, .secondary-button, .sound-button, .text-button, .icon-button {
