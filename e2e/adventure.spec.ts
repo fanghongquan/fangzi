@@ -11,7 +11,7 @@ test("完成首关并保存解锁进度", async ({ page }) => {
 
   for (const answer of ["mao", "gou", "niao", "yu"]) {
     await expect(page.locator("[data-answer]")).toHaveAttribute("data-answer", answer);
-    await page.keyboard.type(answer);
+    for (const _letter of answer) await page.locator(".key--next").click();
   }
 
   await expect(page.getByRole("heading", { name: "闯关成功" })).toBeVisible();

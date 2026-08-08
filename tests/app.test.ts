@@ -35,7 +35,15 @@ describe("中文打字大冒险页面", () => {
     expect(document.querySelector(".target-pinyin")?.textContent).toBe("māo");
     expect(document.querySelector(".target-hanzi")?.textContent).toBe("猫");
     expect(document.querySelector(".key--next")?.textContent).toBe("M");
+    expect(document.querySelector(".key--next")?.tagName).toBe("BUTTON");
     expect(document.body.textContent).toContain("直接敲拼音字母");
+  });
+
+  it("手机和平板可以点按屏幕键盘完成拼音输入", () => {
+    app.startLevel(1);
+    document.querySelector<HTMLButtonElement>(".key--next")?.click();
+    expect(document.querySelector(".answer-track b")?.textContent).toBe("m");
+    expect(document.querySelector(".key--next")?.textContent).toBe("A");
   });
 
   it("页面切换时回到顶部，避免标题栏被上一页滚动位置裁掉", () => {

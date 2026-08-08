@@ -16,7 +16,7 @@
 
 ## 本地运行
 
-需要 Node.js 18 或更高版本。
+需要 Node.js 20.19 或更高版本（也支持 22.12 以上版本）。
 
 ```bash
 npm install
@@ -31,6 +31,8 @@ npm run typecheck
 npm run test:e2e
 npm run build
 ```
+
+浏览器流程测试使用电脑上已经安装的 Google Chrome。
 
 生产文件会生成到 `docs/`，供 GitHub Pages 直接发布。
 

@@ -193,7 +193,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
         <div class="keyboard-row">
           ${[...row]
             .map(
-              (key) => `<span class="key ${key === nextKey ? "key--next" : ""}" data-key="${key}">${key.toUpperCase()}</span>`,
+              (key) => `<button type="button" class="key ${key === nextKey ? "key--next" : ""}" data-key="${key}" aria-label="字母 ${key.toUpperCase()}">${key.toUpperCase()}</button>`,
             )
             .join("")}
         </div>
@@ -268,26 +268,30 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     playTone(false);
   }
 
-  function handleKeydown(event: KeyboardEvent): void {
+  function handlePinyinKey(key: string): boolean {
     const task = currentTask();
-    if (!currentLevel || !task || task.mode !== "pinyin") return;
-    if (event.key === "Escape") {
-      renderMap();
-      return;
-    }
-    const result = applyPinyinKey(task.answer, letterIndex, event.key);
-    if (result.ignored) return;
-    event.preventDefault();
+    if (!currentLevel || !task || task.mode !== "pinyin") return false;
+    const result = applyPinyinKey(task.answer, letterIndex, key);
+    if (result.ignored) return false;
     totalInputs += 1;
     if (!result.correct) {
       showError(`再找一找，下一个字母是 ${task.answer[letterIndex]?.toUpperCase() ?? ""}`);
-      return;
+      return true;
     }
     correctInputs += 1;
     letterIndex = result.index;
     playTone(true);
     if (letterIndex >= task.answer.length) completeTask();
     else renderPlay();
+    return true;
+  }
+
+  function handleKeydown(event: KeyboardEvent): void {
+    if (event.key === "Escape") {
+      renderMap();
+      return;
+    }
+    if (handlePinyinKey(event.key)) event.preventDefault();
   }
 
   function handleHanziInput(input: HTMLInputElement): void {
@@ -381,6 +385,10 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
   function handleClick(event: MouseEvent): void {
     const target = (event.target as HTMLElement).closest<HTMLElement>("button");
     if (!target || target.hasAttribute("disabled")) return;
+    if (target.dataset.key) {
+      handlePinyinKey(target.dataset.key);
+      return;
+    }
     const levelId = Number(target.dataset.level);
     if (Number.isInteger(levelId) && levelId > 0) {
       startLevel(levelId);

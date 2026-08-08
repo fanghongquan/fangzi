@@ -192,7 +192,7 @@ button:focus-visible, input:focus-visible { outline: 4px solid #ffba43; outline-
 
 .screen-keyboard { margin: 24px auto 0; width: min(100%, 760px); }
 .keyboard-row { display: flex; justify-content: center; gap: clamp(3px, 1vw, 9px); margin-bottom: 8px; }
-.key { display: grid; place-items: center; width: clamp(28px, 7vw, 56px); height: clamp(38px, 7vw, 52px); border: 2px solid rgba(23,54,43,.55); border-radius: 10px; background: rgba(255,255,255,.72); color: var(--ink); font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-weight: 900; box-shadow: 0 4px 0 rgba(23,54,43,.16); }
+.key { display: grid; place-items: center; width: clamp(28px, 7vw, 56px); height: clamp(38px, 7vw, 52px); padding: 0; border: 2px solid rgba(23,54,43,.55); border-radius: 10px; background: rgba(255,255,255,.72); color: var(--ink); font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-weight: 900; box-shadow: 0 4px 0 rgba(23,54,43,.16); cursor: pointer; touch-action: manipulation; }
 .key--next { border-color: var(--ink); background: var(--sun); box-shadow: 0 5px 0 var(--berry); transform: translateY(-2px) scale(1.08); animation: key-pulse 1s ease-in-out infinite; }
 .ime-helper { display: flex; align-items: center; justify-content: center; gap: 13px; margin: 24px auto 0; padding: 13px 18px; border: 2px dashed rgba(23,54,43,.36); border-radius: 17px; background: rgba(255,255,255,.48); }
 .ime-helper span { font-size: 30px; }.ime-helper p { margin: 0; color: var(--muted); line-height: 1.5; }.ime-helper b { color: var(--ink); }
