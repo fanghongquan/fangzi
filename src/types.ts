@@ -1,5 +1,7 @@
 export type InputMode = "pinyin" | "hanzi";
 
+export type ChapterId = "zhuque" | "qinglong" | "baihu" | "xuanwu";
+
 export interface TypingTask {
   hanzi: string;
   pinyin: string[];
@@ -9,7 +11,7 @@ export interface TypingTask {
 
 export interface World {
   id: string;
-  chapter: "zhuque" | "qinglong";
+  chapter: ChapterId;
   name: string;
   animal: string;
   color: string;
