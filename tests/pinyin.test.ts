@@ -2,8 +2,16 @@ import { describe, expect, it } from "vitest";
 import { normalizePinyin, pairHanziWithPinyin } from "../src/core/pinyin";
 
 describe("拼音处理", () => {
-  it("去除声调和空格并把 ü 转为 v", () => {
-    expect(normalizePinyin("lǜ sè")).toBe("lvse");
+  it.each([
+    ["āáǎà", "aaaa"],
+    ["ēéěè", "eeee"],
+    ["īíǐì", "iiii"],
+    ["ōóǒò", "oooo"],
+    ["ūúǔù", "uuuu"],
+    ["ǖǘǚǜ", "vvvv"],
+    ["lǜ sè", "lvse"],
+  ])("独立标准化各声调：%s", (input, expected) => {
+    expect(normalizePinyin(input)).toBe(expected);
   });
 
   it("逐字配对汉字和拼音", () => {

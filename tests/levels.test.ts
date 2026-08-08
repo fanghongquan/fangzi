@@ -67,7 +67,8 @@ describe("关卡数据", () => {
     };
 
     for (const world of worlds.filter((world) => world.chapter === "baihu")) {
-      expect(levels.filter((level) => level.worldId === world.id).map(levelMode)).toEqual([
+      const worldLevels = levels.filter((level) => level.worldId === world.id);
+      expect(worldLevels.map(levelMode)).toEqual([
         "pinyin",
         "pinyin",
         "hanzi",
@@ -75,16 +76,29 @@ describe("关卡数据", () => {
         "hanzi",
         "mixed",
       ]);
+      expect(worldLevels[5]?.tasks.map((task) => task.mode)).toEqual([
+        "pinyin",
+        "hanzi",
+        "pinyin",
+        "hanzi",
+      ]);
     }
 
     for (const world of worlds.filter((world) => world.chapter === "xuanwu")) {
-      expect(levels.filter((level) => level.worldId === world.id).map(levelMode)).toEqual([
+      const worldLevels = levels.filter((level) => level.worldId === world.id);
+      expect(worldLevels.map(levelMode)).toEqual([
         "pinyin",
         "hanzi",
         "hanzi",
         "hanzi",
         "hanzi",
         "mixed",
+      ]);
+      expect(worldLevels[5]?.tasks.map((task) => task.mode)).toEqual([
+        "pinyin",
+        "hanzi",
+        "pinyin",
+        "hanzi",
       ]);
     }
   });
