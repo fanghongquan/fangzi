@@ -1,6 +1,6 @@
 import type { LevelRecord, Progress } from "../types";
 
-const MAX_LEVEL = 60;
+const MAX_LEVEL = 120;
 
 export function defaultProgress(): Progress {
   return {
@@ -47,10 +47,16 @@ function validateProgress(value: unknown): Progress {
     }
   }
 
-  const completedZhuque = (levels["30"]?.stars ?? 0) > 0;
-  const migratedUnlocked = completedZhuque
-    ? Math.max(candidate.unlockedLevel ?? 1, 31)
-    : candidate.unlockedLevel ?? 1;
+  let migratedUnlocked = candidate.unlockedLevel ?? 1;
+  if ((levels["30"]?.stars ?? 0) > 0) {
+    migratedUnlocked = Math.max(migratedUnlocked, 31);
+  }
+  if ((levels["60"]?.stars ?? 0) > 0) {
+    migratedUnlocked = Math.max(migratedUnlocked, 61);
+  }
+  if ((levels["90"]?.stars ?? 0) > 0) {
+    migratedUnlocked = Math.max(migratedUnlocked, 91);
+  }
 
   return {
     version: 1,
