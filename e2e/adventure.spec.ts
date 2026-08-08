@@ -1,4 +1,163 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+interface AudioEvent {
+  frequency?: number;
+  start?: number;
+  stop?: number;
+}
+
+async function installFakeAudioContext(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    interface BrowserAudioEvent {
+      frequency?: number;
+      start?: number;
+      stop?: number;
+    }
+
+    const audioWindow = window as Window & { __audioEvents: BrowserAudioEvent[] };
+    audioWindow.__audioEvents = [];
+
+    class FakeAudioParam {
+      constructor(private readonly setValue: (value: number) => void = () => undefined) {}
+
+      setValueAtTime(value: number, _time: number): this {
+        this.setValue(value);
+        return this;
+      }
+
+      linearRampToValueAtTime(_value: number, _time: number): this {
+        return this;
+      }
+
+      exponentialRampToValueAtTime(_value: number, _time: number): this {
+        return this;
+      }
+    }
+
+    class FakeAudioContext {
+      readonly state = "running";
+      readonly currentTime = 10;
+      readonly destination = {};
+
+      createOscillator() {
+        const event: BrowserAudioEvent = {};
+        audioWindow.__audioEvents.push(event);
+        return {
+          type: "sine",
+          frequency: new FakeAudioParam((value) => {
+            event.frequency = value;
+          }),
+          connect: () => undefined,
+          start: (time: number) => {
+            event.start = time;
+          },
+          stop: (time: number) => {
+            event.stop = time;
+          },
+        };
+      }
+
+      createGain() {
+        return {
+          gain: new FakeAudioParam(),
+          connect: () => undefined,
+        };
+      }
+
+      resume(): Promise<void> {
+        return Promise.resolve();
+      }
+
+      close(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+
+    window.AudioContext = FakeAudioContext as unknown as typeof AudioContext;
+  });
+}
+
+async function readAudioEvents(page: Page): Promise<AudioEvent[]> {
+  return page.evaluate(() =>
+    (window as Window & { __audioEvents: AudioEvent[] }).__audioEvents.map((event) => ({ ...event })),
+  );
+}
+
+test("打字音效逐键反馈且首关通关只播放一次三音阶提示", async ({ page }) => {
+  const pageErrors: string[] = [];
+  const consoleErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  await installFakeAudioContext(page);
+
+  await page.goto("./");
+  await expect(page.getByRole("button", { name: "关闭声音" })).toBeVisible();
+  await page.getByRole("button", { name: "开始冒险" }).click();
+  await page.locator("[data-level='1']").click();
+
+  await expect(page.locator("[data-answer]")).toHaveAttribute("data-answer", "mao");
+  await page.keyboard.press("z");
+  await expect(page.locator("[data-answer]")).toHaveAttribute("data-answer", "mao");
+  await expect(page.locator(".answer-track b")).toHaveText("");
+
+  const answers = ["mao", "gou", "niao", "yu"];
+  for (const [index, answer] of answers.entries()) {
+    await expect(page.locator("[data-answer]")).toHaveAttribute("data-answer", answer);
+    if (index % 2 === 0) {
+      for (const _letter of answer) await page.locator(".key--next").click();
+    } else {
+      await page.keyboard.type(answer);
+    }
+  }
+
+  await expect(page.getByRole("heading", { name: "闯关成功" })).toBeVisible();
+  const events = await readAudioEvents(page);
+  const keyEvents = events.slice(0, -3);
+  const completionEvents = events.slice(-3);
+  const expectedValidLetters = answers.join("").length;
+
+  expect(events).toHaveLength(expectedValidLetters + 1 + 3);
+  expect(keyEvents.filter((event) => event.frequency === 440)).toHaveLength(expectedValidLetters);
+  expect(keyEvents.filter((event) => event.frequency === 260)).toHaveLength(1);
+  expect(keyEvents).toHaveLength(expectedValidLetters + 1);
+  for (const event of keyEvents) {
+    expect(event.start).toBeDefined();
+    expect(event.stop! - event.start!).toBeCloseTo(0.04, 8);
+  }
+  expect(completionEvents.map((event) => event.frequency)).toEqual([523.25, 659.25, 783.99]);
+  for (const event of completionEvents) {
+    expect(event.stop! - event.start!).toBeCloseTo(0.12, 8);
+  }
+  expect(pageErrors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});
+
+test("关闭声音的存档保持静音并可在关卡中即时打开", async ({ page }) => {
+  await installFakeAudioContext(page);
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({ version: 1, unlockedLevel: 1, levels: {}, sound: false, recentLevel: 1 }),
+    );
+  });
+
+  await page.goto("./");
+  await page.getByRole("button", { name: "开始冒险" }).click();
+  await page.locator("[data-level='1']").click();
+  await page.keyboard.press("m");
+  await expect(page.locator(".answer-track b")).toHaveText("m");
+  expect(await readAudioEvents(page)).toHaveLength(0);
+
+  await page.getByRole("button", { name: "打开声音" }).click();
+  await page.keyboard.press("a");
+  await expect(page.locator(".answer-track b")).toHaveText("ma");
+  const events = await readAudioEvents(page);
+  expect(events).toHaveLength(1);
+  expect(events[0]?.frequency).toBe(440);
+  expect(events[0]!.stop! - events[0]!.start!).toBeCloseTo(0.04, 8);
+});
 
 test("宠物贯穿冒险主链路且游戏头像保持安静", async ({ page, request }) => {
   const petAsset = await request.get("./pets/zhuque-evolution.webp");
