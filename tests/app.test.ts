@@ -67,6 +67,8 @@ describe("中文打字大冒险页面", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     expect(document.querySelector("[data-task-progress]")?.textContent).toContain("1 / 4");
     input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
     expect(document.querySelector("[data-task-progress]")?.textContent).toContain("2 / 4");
+    expect(document.querySelector("[data-feedback]")?.textContent).not.toContain("还不对");
   });
 });

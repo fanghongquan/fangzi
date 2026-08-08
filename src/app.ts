@@ -291,6 +291,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
   }
 
   function handleHanziInput(input: HTMLInputElement): void {
+    if (!root.contains(input)) return;
     const task = currentTask();
     if (!currentLevel || !task || task.mode !== "hanzi") return;
     const result = evaluateHanziInput(input.value.trim(), task.hanzi, isComposing);
