@@ -171,3 +171,172 @@ test("小屏幕上的青龙地图、目标和键盘都保持可见", async ({ pa
   );
   expect(Math.min(...keyWidths)).toBeGreaterThanOrEqual(28);
 });
+
+test("白虎和玄武宠物素材可以直接加载", async ({ request }) => {
+  for (const asset of ["baihu-evolution.webp", "xuanwu-evolution.webp"]) {
+    const response = await request.get(`./pets/${asset}`);
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toContain("image/webp");
+  }
+});
+
+test("完成青龙篇的旧存档自动进入白虎首页、地图和第61关", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({
+        version: 1,
+        unlockedLevel: 60,
+        levels: { "60": { stars: 3, accuracy: 100 } },
+        sound: false,
+        recentLevel: 60,
+      }),
+    );
+  });
+
+  await page.goto("./");
+  await expect(page.getByText("第三篇章 · 白虎踏雪")).toBeVisible();
+  await expect(page.locator(".home-screen [data-pet-species='baihu'][data-pet-stage='tiger-seal']")).toBeVisible();
+  await page.getByRole("button", { name: "继续冒险" }).click();
+
+  await expect(page.locator("[data-chapter='baihu']")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".map-screen [data-pet-species='baihu']")).toBeVisible();
+  await expect(page.locator("[data-level='61']")).toBeEnabled();
+  await page.locator("[data-level='61']").click();
+  await expect(page.locator(".play-screen [data-pet-species='baihu']")).toBeVisible();
+  await expect(page.getByText("第 61 关")).toBeVisible();
+});
+
+test("完成白虎篇的旧存档自动进入玄武首页、地图和第91关", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({
+        version: 1,
+        unlockedLevel: 90,
+        levels: { "90": { stars: 3, accuracy: 100 } },
+        sound: false,
+        recentLevel: 90,
+      }),
+    );
+  });
+
+  await page.goto("./");
+  await expect(page.getByText("第四篇章 · 玄武镇海")).toBeVisible();
+  await expect(page.locator(".home-screen [data-pet-species='xuanwu'][data-pet-stage='xuanwu-shell']")).toBeVisible();
+  await page.getByRole("button", { name: "继续冒险" }).click();
+
+  await expect(page.locator("[data-chapter='xuanwu']")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".map-screen [data-pet-species='xuanwu']")).toBeVisible();
+  await expect(page.locator("[data-level='91']")).toBeEnabled();
+  await page.locator("[data-level='91']").click();
+  await expect(page.locator(".play-screen [data-pet-species='xuanwu']")).toBeVisible();
+  await expect(page.getByText("第 91 关")).toBeVisible();
+});
+
+test("汉字任务会完整保留并接受中文标点", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({ version: 1, unlockedLevel: 64, levels: {}, sound: false, recentLevel: 64 }),
+    );
+  });
+
+  await page.goto("./");
+  await page.getByRole("button", { name: "继续冒险" }).click();
+  await page.locator("[data-level='64']").click();
+
+  const target = "尊敬老师，友爱同学。";
+  await expect(page.locator("[data-answer]")).toHaveAttribute("data-answer", target);
+  await expect(page.locator(".target-word")).toHaveAttribute("aria-label", `目标词语 ${target}`);
+  await expect(page.locator(".target-unit--punctuation")).toHaveCount(2);
+  await page.locator("[data-hanzi-input]").fill(target);
+  await expect(page.locator("[data-task-progress]")).toHaveText("2 / 4");
+});
+
+test("320px下长目标不横溢出且四篇章为2x2、按键不小于28px", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "手机浏览器", "仅在手机尺寸检查布局");
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({
+        version: 1,
+        unlockedLevel: 97,
+        levels: { "90": { stars: 3, accuracy: 100 } },
+        sound: false,
+        recentLevel: 97,
+      }),
+    );
+  });
+
+  await page.goto("./");
+  await page.getByRole("button", { name: "继续冒险" }).click();
+  const tabGrid = await page.locator(".chapter-switcher").evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      columns: style.gridTemplateColumns.split(" ").length,
+      rows: style.gridTemplateRows.split(" ").length,
+    };
+  });
+  expect(tabGrid).toEqual({ columns: 2, rows: 2 });
+
+  await page.locator("[data-level='97']").click();
+  await expect(page.locator(".target-word--passage")).toBeVisible();
+  const targetFits = await page.locator(".target-word--passage").evaluate(
+    (element) => element.scrollWidth <= element.clientWidth,
+  );
+  expect(targetFits).toBe(true);
+  const overflowingContent = await page.locator(".target-card").evaluate((card) => {
+    const cardRect = card.getBoundingClientRect();
+    return [".mode-label", ".target-word", ".answer-track", ".feedback"].filter((selector) => {
+      const element = card.querySelector<HTMLElement>(selector);
+      if (!element) return true;
+      const rect = element.getBoundingClientRect();
+      return (
+        rect.left < cardRect.left
+        || rect.right > cardRect.right
+        || element.scrollWidth > element.clientWidth
+      );
+    });
+  });
+  expect(overflowingContent).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const keyWidths = await page.locator(".key").evaluateAll((keys) =>
+    keys.map((key) => key.getBoundingClientRect().width),
+  );
+  expect(Math.min(...keyWidths)).toBeGreaterThanOrEqual(28);
+});
+
+test("完成第120关显示四象终章且不再提供下一关", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "hanzi-adventure-progress",
+      JSON.stringify({
+        version: 1,
+        unlockedLevel: 120,
+        levels: { "119": { stars: 3, accuracy: 100 } },
+        sound: false,
+        recentLevel: 120,
+      }),
+    );
+  });
+
+  await page.goto("./");
+  await page.getByRole("button", { name: "继续冒险" }).click();
+  await page.locator("[data-level='120']").click();
+
+  for (let task = 0; task < 4; task += 1) {
+    const target = page.locator("[data-answer]");
+    const answer = await target.getAttribute("data-answer");
+    expect(answer).not.toBeNull();
+    const hanziInput = page.locator("[data-hanzi-input]");
+    if (await hanziInput.isVisible()) await hanziInput.fill(answer!);
+    else await page.keyboard.type(answer!);
+  }
+
+  await expect(page.getByRole("heading", { name: "闯关成功" })).toBeVisible();
+  await expect(page.locator(".final-awakening")).toContainText("四象守护全部觉醒");
+  await expect(page.locator(".final-awakening")).toContainText("全部120关");
+  await expect(page.getByRole("button", { name: /下一关/ })).toHaveCount(0);
+});
