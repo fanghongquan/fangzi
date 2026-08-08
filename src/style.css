@@ -324,7 +324,7 @@ button:focus-visible, input:focus-visible { outline: 4px solid #ffba43; outline-
 .pet-view--large[data-pet-species="baihu"] .pet-kicker { color: #315f7b; }
 .pet-view--large[data-pet-species="baihu"] .pet-message { color: #355f76; }
 .pet-view--compact[data-pet-species="baihu"] { border-color: #7197b2; background: rgba(241, 249, 255, .88); }
-.pet-view--compact[data-pet-species="baihu"] .pet-kicker { color: #547f9c; }
+.pet-view--compact[data-pet-species="baihu"] .pet-kicker { color: #315f78; }
 .pet-view--compact[data-pet-species="baihu"] .pet-message { color: #506b7c; }
 .pet-view[data-pet-species="baihu"] .pet-progress i { background: linear-gradient(90deg, #effaff, #7fb6d8, #c8d4dc); }
 .pet-view--avatar[data-pet-species="baihu"] { border-color: #7197b2; background: #edf8ff; }
@@ -332,7 +332,7 @@ button:focus-visible, input:focus-visible { outline: 4px solid #ffba43; outline-
 .pet-view[data-pet-species="xuanwu"] .pet-kicker { color: #c49a61; }
 .pet-view[data-pet-species="xuanwu"] .pet-message { color: #a9dcc3; }
 .pet-view--compact[data-pet-species="xuanwu"] { border-color: #214d4a; background: rgba(225, 240, 235, .9); }
-.pet-view--compact[data-pet-species="xuanwu"] .pet-kicker { color: #8b653b; }
+.pet-view--compact[data-pet-species="xuanwu"] .pet-kicker { color: #6b4826; }
 .pet-view--compact[data-pet-species="xuanwu"] .pet-message { color: #315f55; }
 .pet-view[data-pet-species="xuanwu"] .pet-progress i { background: linear-gradient(90deg, #112f43, #38755d, #b2874f); }
 .pet-view--avatar[data-pet-species="xuanwu"] { border-color: #a77b45; background: #102d39; }

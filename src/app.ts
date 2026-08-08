@@ -153,7 +153,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
       const unlocked = isChapterUnlocked(chapter.id);
       const label = unlocked
         ? chapter.name
-        : `🔒 完成第${chapter.levelStart - 1}关后开启`;
+        : `🔒 完成第${chapter.unlockLevel - 1}关后开启`;
       return `
         <button class="chapter-button" data-chapter="${chapter.id}" aria-pressed="${selectedChapter === chapter.id}" ${unlocked ? "" : "disabled"}>
           <span>第${chapterIndex + 1}篇章</span><strong>${escapeHtml(label)}</strong>
@@ -427,7 +427,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
       && unlockedBefore < nextChapter.unlockLevel
       && progress.unlockedLevel >= nextChapter.unlockLevel;
     if (newChapterUnlocked && nextChapter) selectedChapter = nextChapter.id;
-    const petName = afterPet.species.name;
+    const petName = escapeHtml(afterPet.species.name);
     const petResultMessage = evolved
       ? petSpecies === "zhuque"
         ? "宠物进化！"
@@ -451,7 +451,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
         <div class="result-stars" aria-label="获得${stars}颗星">${"★".repeat(stars)}${"☆".repeat(3 - stars)}</div>
         <p class="result-message">${passed ? "你认真地完成了这一段旅程！" : "慢一点、看清拼音，就会越来越熟练。"}</p>
         ${newChapterUnlocked && nextChapter ? `<p class="chapter-unlock" data-chapter="${nextChapter.id}"><span aria-hidden="true">✦</span><strong>${escapeHtml(nextChapter.unlockTitle)}</strong><small>${escapeHtml(nextChapter.unlockPetHint)}</small></p>` : ""}
-        ${finalAwakening ? '<p class="final-awakening"><span aria-hidden="true">✦</span><strong>四象守护全部觉醒</strong><small>你完成了全部120关，真了不起！</small></p>' : ""}
+        ${finalAwakening ? `<p class="final-awakening"><span aria-hidden="true">✦</span><strong>四象守护全部觉醒</strong><small>你完成了全部${MAX_LEVEL}关，真了不起！</small></p>` : ""}
         <div class="pet-result ${evolved ? "pet-evolution" : ""}">
           <strong>${petResultMessage}</strong>
           ${renderPetView(afterPet, "compact")}

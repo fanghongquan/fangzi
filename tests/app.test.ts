@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CHAPTERS } from "../src/data/chapters";
 import { levels } from "../src/data/levels";
 import { createTypingApp, type TypingApp } from "../src/app";
+
+const APP_SOURCE = readFileSync("src/app.ts", "utf8");
 
 function completePinyinLevel(levelId: number): void {
   for (const task of levels[levelId - 1]?.tasks ?? []) {
@@ -86,8 +90,11 @@ describe("中文打字大冒险页面", () => {
     ]);
     expect(document.querySelector<HTMLButtonElement>("[data-chapter='zhuque']")?.getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector<HTMLButtonElement>("[data-chapter='qinglong']")?.disabled).toBe(true);
-    expect(document.querySelector("[data-chapter='baihu']")?.textContent).toContain("完成第60关后开启");
-    expect(document.querySelector("[data-chapter='xuanwu']")?.textContent).toContain("完成第90关后开启");
+    for (const chapter of CHAPTERS.slice(1)) {
+      expect(document.querySelector(`[data-chapter='${chapter.id}']`)?.textContent).toContain(
+        `完成第${chapter.unlockLevel - 1}关后开启`,
+      );
+    }
     expect(document.querySelector<HTMLButtonElement>("[data-level='1']")?.disabled).toBe(false);
     expect(document.querySelector<HTMLButtonElement>("[data-level='2']")?.disabled).toBe(true);
   });
@@ -457,15 +464,17 @@ describe("中文打字大冒险页面", () => {
     expect(document.querySelector<HTMLButtonElement>("[data-action='next']")).not.toBeNull();
   });
 
-  it("第120关完成后显示四象全部觉醒且不再显示下一关", () => {
+  it("最终关完成后显示派生的总关数且不再显示下一关", () => {
+    const finalLevel = CHAPTERS[CHAPTERS.length - 1]!.levelEnd;
     app.destroy();
-    seedProgress(120);
+    seedProgress(finalLevel);
     app = createTypingApp(document.querySelector<HTMLElement>("#app")!);
 
-    app.startLevel(120);
-    completeLevel(120);
+    app.startLevel(finalLevel);
+    completeLevel(finalLevel);
 
     expect(document.body.textContent).toContain("四象守护全部觉醒");
+    expect(document.body.textContent).toContain(`你完成了全部${finalLevel}关`);
     expect(document.querySelector<HTMLButtonElement>("[data-action='next']")).toBeNull();
   });
 
@@ -480,5 +489,22 @@ describe("中文打字大冒险页面", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     expect(document.querySelector("[data-task-progress]")?.textContent).toContain("2 / 4");
     expect(document.querySelector("[data-feedback]")?.textContent).not.toContain("还不对");
+  });
+});
+
+describe("四篇章界面源码契约", () => {
+  it("锁定提示只由篇章解锁关卡推导", () => {
+    expect(APP_SOURCE).toContain("chapter.unlockLevel - 1");
+    expect(APP_SOURCE).not.toContain("chapter.levelStart - 1");
+  });
+
+  it("终章总关数使用篇章配置派生的MAX_LEVEL", () => {
+    expect(APP_SOURCE).toContain('const MAX_LEVEL = CHAPTERS[CHAPTERS.length - 1]!.levelEnd');
+    expect(APP_SOURCE).toContain('你完成了全部${MAX_LEVEL}关');
+    expect(APP_SOURCE).not.toContain("全部120关");
+  });
+
+  it("宠物名称进入结算HTML前会被转义", () => {
+    expect(APP_SOURCE).toContain("const petName = escapeHtml(afterPet.species.name)");
   });
 });
