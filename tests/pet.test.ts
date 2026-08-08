@@ -1,12 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { getPetState } from "../src/core/pet";
 import {
   defaultProgress,
   parseProgress,
   recordLevelResult,
 } from "../src/core/progress";
-import { PET_SPECIES, PET_STAGES } from "../src/data/pets";
-import type { Progress } from "../src/types";
+import {
+  PET_SPECIES,
+  PET_STAGES,
+  type PetSpeciesId,
+} from "../src/data/pets";
+import type { ChapterId, Progress } from "../src/types";
 
 function progressWithLevels(ids: number[]): Progress {
   const progress = defaultProgress();
@@ -303,5 +307,128 @@ describe("朱雀宠物成长", () => {
     expect(state.nextStage).toBeUndefined();
     expect(state.progressPercent).toBe(100);
     expect(state.message).toBe("青龙已经完全觉醒");
+  });
+
+  it("四个篇章 ID 都能直接作为灵宠物种 ID", () => {
+    expect(Object.keys(PET_SPECIES)).toEqual([
+      "zhuque",
+      "qinglong",
+      "baihu",
+      "xuanwu",
+    ]);
+    expectTypeOf<PetSpeciesId>().toEqualTypeOf<ChapterId>();
+  });
+
+  it.each([
+    {
+      speciesId: "baihu" as const,
+      name: "白虎",
+      levelStart: 61,
+      levelEnd: 90,
+      image: "/fangzi/pets/baihu-evolution.webp",
+      completeMessage: "白虎已经完全觉醒",
+      theme: "silver-blue",
+      stages: [
+        ["tiger-seal", "白虎印", 0],
+        ["cracked-tiger-seal", "裂纹虎印", 3],
+        ["tiger-cub", "白虎幼崽", 6],
+        ["wind-tiger", "追风小虎", 12],
+        ["roaring-baihu", "啸林白虎", 20],
+        ["baihu", "神兽白虎", 30],
+      ],
+    },
+    {
+      speciesId: "xuanwu" as const,
+      name: "玄武",
+      levelStart: 91,
+      levelEnd: 120,
+      image: "/fangzi/pets/xuanwu-evolution.webp",
+      completeMessage: "玄武已经完全觉醒",
+      theme: "deep-sea",
+      stages: [
+        ["xuanwu-shell", "玄武灵甲", 0],
+        ["cracked-xuanwu-shell", "裂纹灵甲", 3],
+        ["spirit-turtle", "灵龟幼崽", 6],
+        ["turtle-snake", "玄蛇相伴", 12],
+        ["sea-xuanwu", "镇海玄武", 20],
+        ["xuanwu", "神兽玄武", 30],
+      ],
+    },
+  ])("定义 $name 的独立六阶段成长配置", (expected) => {
+    const species = PET_SPECIES[expected.speciesId];
+
+    expect(species).toMatchObject({
+      id: expected.speciesId,
+      name: expected.name,
+      levelStart: expected.levelStart,
+      levelEnd: expected.levelEnd,
+      image: expected.image,
+      completeMessage: expected.completeMessage,
+      theme: expected.theme,
+    });
+    expect(species.stages.map(({ id, name, threshold }) => [id, name, threshold])).toEqual(
+      expected.stages,
+    );
+    expect(
+      species.stages.map(({ spriteColumn, spriteRow }) => spriteRow * 3 + spriteColumn),
+    ).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(Object.isFrozen(species)).toBe(true);
+    expect(Object.isFrozen(species.stages)).toBe(true);
+    expect(species.stages.every(Object.isFrozen)).toBe(true);
+  });
+
+  it.each([
+    { speciesId: "baihu" as const, levelStart: 61, count: 0, stageId: "tiger-seal" },
+    { speciesId: "baihu" as const, levelStart: 61, count: 3, stageId: "cracked-tiger-seal" },
+    { speciesId: "baihu" as const, levelStart: 61, count: 6, stageId: "tiger-cub" },
+    { speciesId: "baihu" as const, levelStart: 61, count: 12, stageId: "wind-tiger" },
+    { speciesId: "baihu" as const, levelStart: 61, count: 20, stageId: "roaring-baihu" },
+    { speciesId: "baihu" as const, levelStart: 61, count: 30, stageId: "baihu" },
+    { speciesId: "xuanwu" as const, levelStart: 91, count: 0, stageId: "xuanwu-shell" },
+    { speciesId: "xuanwu" as const, levelStart: 91, count: 3, stageId: "cracked-xuanwu-shell" },
+    { speciesId: "xuanwu" as const, levelStart: 91, count: 6, stageId: "spirit-turtle" },
+    { speciesId: "xuanwu" as const, levelStart: 91, count: 12, stageId: "turtle-snake" },
+    { speciesId: "xuanwu" as const, levelStart: 91, count: 20, stageId: "sea-xuanwu" },
+    { speciesId: "xuanwu" as const, levelStart: 91, count: 30, stageId: "xuanwu" },
+  ])(
+    "$speciesId 本篇通关 $count 关时进入 $stageId",
+    ({ speciesId, levelStart, count, stageId }) => {
+      const progress = progressWithLevels(
+        Array.from({ length: count }, (_, index) => levelStart + index),
+      );
+
+      expect(getPetState(progress, speciesId).stage.id).toBe(stageId);
+    },
+  );
+
+  it.each([
+    ["baihu" as const, 61, 90],
+    ["xuanwu" as const, 91, 120],
+  ])("%s 只计算本物种范围内星数大于零的唯一关卡", (speciesId, start, end) => {
+    const progress = progressWithLevels([start, start + 1]);
+    progress.levels[String(start + 2)] = { stars: 0, accuracy: 100 };
+    progress.levels[String(start - 1)] = { stars: 3, accuracy: 100 };
+    progress.levels[String(end + 1)] = { stars: 3, accuracy: 100 };
+
+    const firstResult = recordLevelResult(progress, start, 1, 80);
+    const repeatedResult = recordLevelResult(firstResult, start, 3, 98);
+
+    expect(getPetState(repeatedResult, speciesId).completedLevels).toBe(2);
+  });
+
+  it.each([
+    ["baihu" as const, 61, "白虎已经完全觉醒"],
+    ["xuanwu" as const, 91, "玄武已经完全觉醒"],
+  ])("%s 完成 30 关后显示专属完全觉醒文案", (speciesId, start, message) => {
+    const progress = progressWithLevels(
+      Array.from({ length: 30 }, (_, index) => start + index),
+    );
+    const state = getPetState(progress, speciesId);
+
+    expect(state.completedLevels).toBe(30);
+    expect(state.nextStage).toBeUndefined();
+    expect(state.remaining).toBe(0);
+    expect(state.progressPercent).toBe(100);
+    expect(state.message).toBe(message);
   });
 });

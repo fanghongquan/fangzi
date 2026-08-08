@@ -197,4 +197,38 @@ describe("朱雀宠物视图", () => {
       "青龙成长进度",
     );
   });
+
+  it.each([
+    {
+      speciesId: "baihu" as const,
+      image: "baihu-evolution.webp",
+      stageName: "白虎印",
+      progressLabel: "白虎成长进度",
+    },
+    {
+      speciesId: "xuanwu" as const,
+      image: "xuanwu-evolution.webp",
+      stageName: "玄武灵甲",
+      progressLabel: "玄武成长进度",
+    },
+  ])("$speciesId 卡片使用专属图片、物种属性与进度标签", (expected) => {
+    const view = renderIntoDocument(
+      getPetState(defaultProgress(), expected.speciesId),
+      "large",
+    );
+
+    expect(view.dataset.petSpecies).toBe(expected.speciesId);
+    expect(view.style.getPropertyValue("--pet-image")).toContain(expected.image);
+    expect(view.querySelector(".pet-name")?.textContent).toBe(expected.stageName);
+    expect(view.querySelector(".pet-levels")?.textContent).toBe("已通关 0 / 30 关");
+    expect(view.querySelector("[role='progressbar']")?.getAttribute("aria-label")).toBe(
+      expected.progressLabel,
+    );
+    expect(view.querySelector("[role='progressbar']")?.getAttribute("aria-valuemax")).toBe(
+      "30",
+    );
+    expect(view.querySelector("[role='progressbar']")?.getAttribute("aria-valuenow")).toBe(
+      "0",
+    );
+  });
 });

@@ -1,4 +1,6 @@
-export type PetSpeciesId = "zhuque" | "qinglong";
+import type { ChapterId } from "../types";
+
+export type PetSpeciesId = ChapterId;
 
 export interface PetStage {
   readonly id: string;
@@ -16,7 +18,7 @@ export interface PetSpecies {
   readonly levelEnd: number;
   readonly image: string;
   readonly completeMessage: string;
-  readonly theme: "fire" | "cloud";
+  readonly theme: "fire" | "cloud" | "silver-blue" | "deep-sea";
   readonly stages: readonly PetStage[];
 }
 
@@ -133,6 +135,108 @@ const qinglongStages = [
   },
 ] as const;
 
+const baihuStages = [
+  {
+    id: "tiger-seal",
+    name: "白虎印",
+    threshold: 0,
+    alt: "闪着银蓝光芒的白虎印",
+    spriteColumn: 0,
+    spriteRow: 0,
+  },
+  {
+    id: "cracked-tiger-seal",
+    name: "裂纹虎印",
+    threshold: 3,
+    alt: "出现银蓝亮光裂纹的白虎印",
+    spriteColumn: 1,
+    spriteRow: 0,
+  },
+  {
+    id: "tiger-cub",
+    name: "白虎幼崽",
+    threshold: 6,
+    alt: "竖着圆耳朵的白虎幼崽",
+    spriteColumn: 2,
+    spriteRow: 0,
+  },
+  {
+    id: "wind-tiger",
+    name: "追风小虎",
+    threshold: 12,
+    alt: "迎着雪风奔跑的追风小虎",
+    spriteColumn: 0,
+    spriteRow: 1,
+  },
+  {
+    id: "roaring-baihu",
+    name: "啸林白虎",
+    threshold: 20,
+    alt: "站在雪岭上勇敢长啸的啸林白虎",
+    spriteColumn: 1,
+    spriteRow: 1,
+  },
+  {
+    id: "baihu",
+    name: "神兽白虎",
+    threshold: 30,
+    alt: "守护银蓝雪岭的神兽白虎",
+    spriteColumn: 2,
+    spriteRow: 1,
+  },
+] as const;
+
+const xuanwuStages = [
+  {
+    id: "xuanwu-shell",
+    name: "玄武灵甲",
+    threshold: 0,
+    alt: "泛着深海蓝光的玄武灵甲",
+    spriteColumn: 0,
+    spriteRow: 0,
+  },
+  {
+    id: "cracked-xuanwu-shell",
+    name: "裂纹灵甲",
+    threshold: 3,
+    alt: "出现蓝绿亮光裂纹的玄武灵甲",
+    spriteColumn: 1,
+    spriteRow: 0,
+  },
+  {
+    id: "spirit-turtle",
+    name: "灵龟幼崽",
+    threshold: 6,
+    alt: "背着小灵甲的灵龟幼崽",
+    spriteColumn: 2,
+    spriteRow: 0,
+  },
+  {
+    id: "turtle-snake",
+    name: "玄蛇相伴",
+    threshold: 12,
+    alt: "和小玄蛇并肩探险的灵龟伙伴",
+    spriteColumn: 0,
+    spriteRow: 1,
+  },
+  {
+    id: "sea-xuanwu",
+    name: "镇海玄武",
+    threshold: 20,
+    alt: "在蓝色海浪中守护家园的镇海玄武",
+    spriteColumn: 1,
+    spriteRow: 1,
+  },
+  {
+    id: "xuanwu",
+    name: "神兽玄武",
+    threshold: 30,
+    alt: "守护深海家园的神兽玄武",
+    spriteColumn: 2,
+    spriteRow: 1,
+  },
+] as const;
+
 export const PET_SPECIES: Readonly<Record<PetSpeciesId, PetSpecies>> = Object.freeze({
   zhuque: petSpecies({
     id: "zhuque",
@@ -153,6 +257,26 @@ export const PET_SPECIES: Readonly<Record<PetSpeciesId, PetSpecies>> = Object.fr
     completeMessage: "青龙已经完全觉醒",
     theme: "cloud",
     stages: qinglongStages,
+  }),
+  baihu: petSpecies({
+    id: "baihu",
+    name: "白虎",
+    levelStart: 61,
+    levelEnd: 90,
+    image: "/fangzi/pets/baihu-evolution.webp",
+    completeMessage: "白虎已经完全觉醒",
+    theme: "silver-blue",
+    stages: baihuStages,
+  }),
+  xuanwu: petSpecies({
+    id: "xuanwu",
+    name: "玄武",
+    levelStart: 91,
+    levelEnd: 120,
+    image: "/fangzi/pets/xuanwu-evolution.webp",
+    completeMessage: "玄武已经完全觉醒",
+    theme: "deep-sea",
+    stages: xuanwuStages,
   }),
 });
 
