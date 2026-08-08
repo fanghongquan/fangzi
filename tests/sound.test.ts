@@ -32,8 +32,12 @@ class FakeOscillator {
   readonly starts: number[] = [];
   readonly stops: number[] = [];
   connectedTo?: unknown;
+  disconnected = false;
+  disconnectCalls = 0;
+  addEventListenerCalls = 0;
+  private endedListeners: Array<() => void> = [];
 
-  constructor(private readonly onStart?: () => void) {}
+  constructor(private readonly behavior: FakeNodeBehavior) {}
 
   connect(destination: unknown): void {
     this.connectedTo = destination;
@@ -41,21 +45,69 @@ class FakeOscillator {
 
   start(time = 0): void {
     this.starts.push(time);
-    this.onStart?.();
+    this.behavior.onOscillatorStart?.();
   }
 
   stop(time = 0): void {
     this.stops.push(time);
+    if (this.behavior.throwOnStop) throw new Error("stop failed");
+  }
+
+  disconnect(): void {
+    this.disconnectCalls += 1;
+    this.disconnected = true;
+    if (this.behavior.throwOnOscillatorDisconnect) {
+      throw new Error("oscillator disconnect failed");
+    }
+  }
+
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
+    this.addEventListenerCalls += 1;
+    if (this.behavior.throwOnAddEventListener) {
+      throw new Error("addEventListener failed");
+    }
+    if (type !== "ended") return;
+    this.endedListeners.push(() => {
+      if (typeof listener === "function") {
+        listener(new Event("ended"));
+      } else {
+        listener.handleEvent(new Event("ended"));
+      }
+    });
+  }
+
+  emitEnded(): void {
+    const listeners = this.endedListeners;
+    this.endedListeners = [];
+    for (const listener of listeners) listener();
   }
 }
 
 class FakeGain {
   readonly gain = new FakeAudioParam();
   connectedTo?: unknown;
+  disconnected = false;
+  disconnectCalls = 0;
+
+  constructor(private readonly behavior: FakeNodeBehavior) {}
 
   connect(destination: unknown): void {
     this.connectedTo = destination;
   }
+
+  disconnect(): void {
+    this.disconnectCalls += 1;
+    this.disconnected = true;
+    if (this.behavior.throwOnGainDisconnect) throw new Error("gain disconnect failed");
+  }
+}
+
+interface FakeNodeBehavior {
+  onOscillatorStart?: () => void;
+  throwOnAddEventListener: boolean;
+  throwOnGainDisconnect: boolean;
+  throwOnOscillatorDisconnect: boolean;
+  throwOnStop: boolean;
 }
 
 class FakeAudioContext {
@@ -70,6 +122,10 @@ class FakeAudioContext {
   closeCalls = 0;
   throwOnCreateOscillator = false;
   throwOnCreateGain = false;
+  throwOnAddEventListener = false;
+  throwOnGainDisconnect = false;
+  throwOnOscillatorDisconnect = false;
+  throwOnStop = false;
   resumeFailure?: "reject" | "throw";
   closeFailure?: "reject" | "throw";
   resumeDeferred?: Deferred<void>;
@@ -84,14 +140,14 @@ class FakeAudioContext {
 
   createOscillator(): OscillatorNode {
     if (this.throwOnCreateOscillator) throw new Error("oscillator unavailable");
-    const oscillator = new FakeOscillator(this.onOscillatorStart);
+    const oscillator = new FakeOscillator(this);
     this.oscillators.push(oscillator);
     return oscillator as unknown as OscillatorNode;
   }
 
   createGain(): GainNode {
     if (this.throwOnCreateGain) throw new Error("gain unavailable");
-    const gain = new FakeGain();
+    const gain = new FakeGain(this);
     this.gains.push(gain);
     return gain as unknown as GainNode;
   }
@@ -476,6 +532,100 @@ describe("打字音效控制器", () => {
     await flushPromises();
 
     expect(context.oscillators).toHaveLength(0);
+  });
+
+  it("恢复批次调度后静音会立即取消全部节点，重新开启只播放新键音", async () => {
+    const context = new FakeAudioContext();
+    context.state = "suspended";
+    context.resumeDeferred = deferred<void>();
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+    sound.playKey("correct");
+    sound.playKey("neutral");
+    sound.playKey("wrong");
+    sound.playLevelComplete();
+    context.resumeDeferred.resolve(undefined);
+    await flushPromises();
+
+    const oldOscillators = [...context.oscillators];
+    expect(oldOscillators).toHaveLength(6);
+    sound.setEnabled(false);
+
+    for (const oscillator of oldOscillators) {
+      expect(oscillator.stops).toHaveLength(2);
+      expect(oscillator.stops.at(-1)).toBe(10);
+      expect(oscillator.disconnected).toBe(true);
+    }
+    expect(context.gains.every((gain) => gain.disconnected)).toBe(true);
+
+    sound.setEnabled(true);
+    sound.playKey("correct");
+
+    expect(context.oscillators).toHaveLength(7);
+    expect(context.oscillators.at(-1)?.stops).toHaveLength(1);
+    expect(context.oscillators.at(-1)?.disconnected).toBe(false);
+    expect(oldOscillators.every((oscillator) => oscillator.disconnected)).toBe(true);
+  });
+
+  it("运行中的过关三音阶在静音时全部取消并断连", () => {
+    const context = new FakeAudioContext();
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+    sound.playLevelComplete();
+
+    sound.setEnabled(false);
+
+    expect(context.oscillators).toHaveLength(3);
+    for (const oscillator of context.oscillators) {
+      expect(oscillator.stops).toHaveLength(2);
+      expect(oscillator.stops.at(-1)).toBe(10);
+      expect(oscillator.disconnected).toBe(true);
+    }
+    expect(context.gains.every((gain) => gain.disconnected)).toBe(true);
+  });
+
+  it("destroy 在关闭上下文前取消所有已调度节点", () => {
+    const context = new FakeAudioContext();
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+    sound.playKey("correct");
+    sound.playLevelComplete();
+
+    sound.destroy();
+
+    expect(context.oscillators).toHaveLength(4);
+    expect(context.oscillators.every((oscillator) => oscillator.stops.length === 2)).toBe(true);
+    expect(context.oscillators.every((oscillator) => oscillator.disconnected)).toBe(true);
+    expect(context.gains.every((gain) => gain.disconnected)).toBe(true);
+    expect(context.closeCalls).toBe(1);
+  });
+
+  it("ended 自动移除并断连节点，后续静音不再重复取消", () => {
+    const context = new FakeAudioContext();
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+    sound.playKey("correct");
+    const oscillator = context.oscillators[0]!;
+    const gain = context.gains[0]!;
+
+    oscillator.emitEnded();
+
+    expect(oscillator.disconnected).toBe(true);
+    expect(gain.disconnected).toBe(true);
+    sound.setEnabled(false);
+    expect(oscillator.stops).toHaveLength(1);
+  });
+
+  it("节点监听、取消和断连抛错时静默降级", () => {
+    const context = new FakeAudioContext();
+    context.throwOnAddEventListener = true;
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+
+    expect(() => sound.playKey("correct")).not.toThrow();
+    context.throwOnStop = true;
+    context.throwOnOscillatorDisconnect = true;
+    context.throwOnGainDisconnect = true;
+
+    expect(() => sound.setEnabled(false)).not.toThrow();
+    expect(context.oscillators[0]?.stops).toHaveLength(2);
+    expect(context.oscillators[0]?.disconnectCalls).toBe(1);
+    expect(context.gains[0]?.disconnectCalls).toBe(1);
   });
 
   it("destroy 只关闭复用上下文一次，之后不再创建或发声", () => {

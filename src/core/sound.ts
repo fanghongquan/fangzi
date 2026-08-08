@@ -17,6 +17,12 @@ interface PendingPlayback {
   readonly play: Playback;
 }
 
+interface ScheduledNodes {
+  readonly context: AudioContext;
+  readonly gain: GainNode;
+  readonly oscillator: OscillatorNode;
+}
+
 const KEY_FREQUENCIES: Readonly<Record<KeySoundKind, number>> = {
   correct: 440,
   wrong: 260,
@@ -46,6 +52,7 @@ export function createSoundController(
   let destroyed = false;
   let context: AudioContext | undefined;
   const pendingPlaybacks: PendingPlayback[] = [];
+  const scheduledNodes = new Set<ScheduledNodes>();
   let lifecycleEpoch = 0;
   let flushingContext: AudioContext | undefined;
   let resumeContext: AudioContext | undefined;
@@ -224,16 +231,70 @@ export function createSoundController(
     }
   }
 
+  function disconnectNodes(nodes: ScheduledNodes): void {
+    try {
+      nodes.oscillator.disconnect();
+    } catch {
+      // Audio node cleanup is best-effort.
+    }
+    try {
+      nodes.gain.disconnect();
+    } catch {
+      // Audio node cleanup is best-effort.
+    }
+  }
+
+  function releaseNodes(nodes: ScheduledNodes): void {
+    if (!scheduledNodes.delete(nodes)) return;
+    disconnectNodes(nodes);
+  }
+
+  function cancelScheduledNodes(audioContext: AudioContext | undefined): void {
+    if (!audioContext) return;
+
+    let stopAt: number | undefined;
+    try {
+      stopAt = audioContext.currentTime;
+    } catch {
+      // Calling stop without a time still cancels immediately.
+    }
+
+    for (const nodes of [...scheduledNodes]) {
+      if (nodes.context !== audioContext || !scheduledNodes.delete(nodes)) continue;
+      try {
+        if (stopAt === undefined) {
+          nodes.oscillator.stop();
+        } else {
+          nodes.oscillator.stop(stopAt);
+        }
+      } catch {
+        // A stopped or unavailable oscillator needs no further action.
+      }
+      disconnectNodes(nodes);
+    }
+  }
+
   function playToneAt(
     audioContext: AudioContext,
     frequency: number,
     start: number,
     duration: number,
   ): void {
+    let oscillator: OscillatorNode | undefined;
+    let nodes: ScheduledNodes | undefined;
     try {
-      const oscillator = audioContext.createOscillator();
+      oscillator = audioContext.createOscillator();
       const gain = audioContext.createGain();
       const stop = start + duration;
+      const scheduled = { context: audioContext, gain, oscillator };
+      nodes = scheduled;
+
+      scheduledNodes.add(scheduled);
+      try {
+        oscillator.addEventListener("ended", () => releaseNodes(scheduled), { once: true });
+      } catch {
+        // Muting or destroying the controller will still release tracked nodes.
+      }
 
       oscillator.type = "sine";
       oscillator.frequency.setValueAtTime(frequency, start);
@@ -245,6 +306,18 @@ export function createSoundController(
       oscillator.start(start);
       oscillator.stop(stop);
     } catch {
+      if (oscillator) {
+        if (nodes) {
+          scheduledNodes.delete(nodes);
+          disconnectNodes(nodes);
+        } else {
+          try {
+            oscillator.disconnect();
+          } catch {
+            // A partially created oscillator is optional feedback.
+          }
+        }
+      }
       // Sound feedback must never interrupt typing when Web Audio fails.
     }
   }
@@ -278,6 +351,7 @@ export function createSoundController(
       enabled = nextEnabled;
       if (!enabled) {
         lifecycleEpoch += 1;
+        cancelScheduledNodes(context);
         clearPending();
       }
     },
@@ -286,6 +360,7 @@ export function createSoundController(
       if (destroyed) return;
       destroyed = true;
       lifecycleEpoch += 1;
+      cancelScheduledNodes(context);
       clearPending();
       resumeContext = undefined;
       resumeInFlight = undefined;
