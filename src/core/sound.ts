@@ -8,6 +8,12 @@ export interface SoundController {
 }
 
 type AudioContextFactory = () => AudioContext | undefined;
+type Playback = (context: AudioContext) => void;
+
+interface PendingPlayback {
+  readonly context: AudioContext;
+  readonly play: Playback;
+}
 
 const KEY_FREQUENCIES: Readonly<Record<KeySoundKind, number>> = {
   correct: 440,
@@ -32,6 +38,9 @@ export function createSoundController(
   let enabled = initiallyEnabled;
   let destroyed = false;
   let context: AudioContext | undefined;
+  let pendingPlayback: PendingPlayback | undefined;
+  let resumeContext: AudioContext | undefined;
+  let resumeInFlight: Promise<void> | undefined;
 
   function getContext(): AudioContext | undefined {
     if (context) return context;
@@ -44,33 +53,86 @@ export function createSoundController(
     }
   }
 
-  function prepareContext(): AudioContext | undefined {
-    if (!enabled || destroyed) return undefined;
+  function clearResume(
+    audioContext: AudioContext,
+    promise: Promise<void>,
+  ): PendingPlayback | undefined {
+    if (resumeContext !== audioContext || resumeInFlight !== promise) return undefined;
 
-    const audioContext = getContext();
-    if (!audioContext) return undefined;
-
-    if (audioContext.state === "suspended") {
-      try {
-        void audioContext.resume().catch(() => undefined);
-      } catch {
-        // Audio is optional, so resume failures are intentionally ignored.
-      }
-    }
-
-    return audioContext;
+    resumeContext = undefined;
+    resumeInFlight = undefined;
+    const pending = pendingPlayback?.context === audioContext ? pendingPlayback : undefined;
+    if (pending) pendingPlayback = undefined;
+    return pending;
   }
 
-  function playTone(
+  function resumeThenPlay(audioContext: AudioContext): void {
+    if (resumeContext === audioContext && resumeInFlight) return;
+
+    let promise: Promise<void>;
+    try {
+      promise = audioContext.resume();
+    } catch {
+      if (pendingPlayback?.context === audioContext) pendingPlayback = undefined;
+      return;
+    }
+
+    resumeContext = audioContext;
+    resumeInFlight = promise;
+    void promise.then(
+      () => {
+        const pending = clearResume(audioContext, promise);
+        if (
+          !pending ||
+          destroyed ||
+          !enabled ||
+          context !== audioContext
+        ) {
+          return;
+        }
+
+        try {
+          if (audioContext.state !== "running") return;
+        } catch {
+          return;
+        }
+        pending.play(audioContext);
+      },
+      () => {
+        clearResume(audioContext, promise);
+      },
+    );
+  }
+
+  function requestPlayback(play: Playback): void {
+    if (!enabled || destroyed) return;
+
+    const audioContext = getContext();
+    if (!audioContext) return;
+
+    try {
+      if (audioContext.state === "suspended") {
+        pendingPlayback = { context: audioContext, play };
+        resumeThenPlay(audioContext);
+        return;
+      }
+    } catch {
+      return;
+    }
+
+    if (pendingPlayback?.context === audioContext) pendingPlayback = undefined;
+    play(audioContext);
+  }
+
+  function playToneAt(
     audioContext: AudioContext,
     frequency: number,
-    startOffset: number,
+    start: number,
     duration: number,
   ): void {
     try {
       const oscillator = audioContext.createOscillator();
       const gain = audioContext.createGain();
-      const start = audioContext.currentTime + startOffset;
       const stop = start + duration;
 
       oscillator.type = "sine";
@@ -87,32 +149,51 @@ export function createSoundController(
     }
   }
 
+  function playKeyNow(audioContext: AudioContext, kind: KeySoundKind): void {
+    try {
+      playToneAt(audioContext, KEY_FREQUENCIES[kind], audioContext.currentTime, 0.04);
+    } catch {
+      // Reading the audio clock can fail on an unavailable context.
+    }
+  }
+
+  function playLevelCompleteNow(audioContext: AudioContext): void {
+    try {
+      const baseTime = audioContext.currentTime;
+      LEVEL_COMPLETE_NOTES.forEach((frequency, index) => {
+        playToneAt(audioContext, frequency, baseTime + index * 0.07, 0.12);
+      });
+    } catch {
+      // Reading the audio clock can fail on an unavailable context.
+    }
+  }
+
   return {
     playKey(kind): void {
-      const audioContext = prepareContext();
-      if (!audioContext) return;
-      playTone(audioContext, KEY_FREQUENCIES[kind], 0, 0.04);
+      requestPlayback((audioContext) => playKeyNow(audioContext, kind));
     },
 
     playLevelComplete(): void {
-      const audioContext = prepareContext();
-      if (!audioContext) return;
-      LEVEL_COMPLETE_NOTES.forEach((frequency, index) => {
-        playTone(audioContext, frequency, index * 0.07, 0.12);
-      });
+      requestPlayback(playLevelCompleteNow);
     },
 
     setEnabled(nextEnabled): void {
       enabled = nextEnabled;
+      if (!enabled) pendingPlayback = undefined;
     },
 
     destroy(): void {
       if (destroyed) return;
       destroyed = true;
+      pendingPlayback = undefined;
+      resumeContext = undefined;
+      resumeInFlight = undefined;
 
-      if (!context) return;
+      const closingContext = context;
+      context = undefined;
+      if (!closingContext) return;
       try {
-        void context.close().catch(() => undefined);
+        void closingContext.close().catch(() => undefined);
       } catch {
         // Closing an optional audio context is best-effort cleanup.
       }

@@ -56,17 +56,27 @@ class FakeGain {
 }
 
 class FakeAudioContext {
-  readonly currentTime = 10;
   readonly destination = { kind: "destination" };
   readonly oscillators: FakeOscillator[] = [];
   readonly gains: FakeGain[] = [];
   state: AudioContextState = "running";
+  currentTimeValue = 10;
+  currentTimeStep = 0;
+  currentTimeReads = 0;
   resumeCalls = 0;
   closeCalls = 0;
   throwOnCreateOscillator = false;
   throwOnCreateGain = false;
   resumeFailure?: "reject" | "throw";
   closeFailure?: "reject" | "throw";
+  resumeDeferred?: Deferred<void>;
+
+  get currentTime(): number {
+    const value = this.currentTimeValue;
+    this.currentTimeReads += 1;
+    this.currentTimeValue += this.currentTimeStep;
+    return value;
+  }
 
   createOscillator(): OscillatorNode {
     if (this.throwOnCreateOscillator) throw new Error("oscillator unavailable");
@@ -86,6 +96,11 @@ class FakeAudioContext {
     this.resumeCalls += 1;
     if (this.resumeFailure === "throw") throw new Error("resume failed");
     if (this.resumeFailure === "reject") return Promise.reject(new Error("resume failed"));
+    if (this.resumeDeferred) {
+      return this.resumeDeferred.promise.then(() => {
+        this.state = "running";
+      });
+    }
     this.state = "running";
     return Promise.resolve();
   }
@@ -97,6 +112,27 @@ class FakeAudioContext {
     this.state = "closed";
     return Promise.resolve();
   }
+}
+
+interface Deferred<T> {
+  readonly promise: Promise<T>;
+  resolve(value: T): void;
+  reject(reason: unknown): void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+async function flushPromises(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
 }
 
 function replaceWindowAudioContext(
@@ -180,6 +216,7 @@ describe("打字音效控制器", () => {
 
   it("按 0.07 秒间隔播放 C5-E5-G5 三音过关提示", () => {
     const context = new FakeAudioContext();
+    context.currentTimeStep = 0.5;
     const sound = createSoundController(true, () => context as unknown as AudioContext);
 
     sound.playLevelComplete();
@@ -190,6 +227,7 @@ describe("打字音效控制器", () => {
       10.07,
       10.14,
     ]);
+    expect(context.currentTimeReads).toBe(1);
     for (const oscillator of context.oscillators) {
       expect(oscillator.stops[0]! - oscillator.starts[0]!).toBeCloseTo(0.12, 5);
     }
@@ -214,16 +252,40 @@ describe("打字音效控制器", () => {
     expect(context.oscillators).toHaveLength(1);
   });
 
-  it("发声前恢复 suspended 音频上下文", () => {
+  it("resume 成功前不调度音符，成功后才播放", async () => {
     const context = new FakeAudioContext();
     context.state = "suspended";
+    context.resumeDeferred = deferred<void>();
     const sound = createSoundController(true, () => context as unknown as AudioContext);
 
     sound.playKey("neutral");
+
+    expect(context.resumeCalls).toBe(1);
+    expect(context.oscillators).toHaveLength(0);
+
+    context.resumeDeferred.resolve(undefined);
+    await flushPromises();
+
+    expect(context.oscillators).toHaveLength(1);
+  });
+
+  it("并发发声共用一次 resume，成功后只播放最新请求", async () => {
+    const context = new FakeAudioContext();
+    context.state = "suspended";
+    context.resumeDeferred = deferred<void>();
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+
+    sound.playKey("correct");
+    sound.playKey("wrong");
     sound.playLevelComplete();
 
     expect(context.resumeCalls).toBe(1);
-    expect(context.oscillators).toHaveLength(4);
+    expect(context.oscillators).toHaveLength(0);
+
+    context.resumeDeferred.resolve(undefined);
+    await flushPromises();
+
+    expect(noteFrequencies(context)).toEqual([523.25, 659.25, 783.99]);
   });
 
   it.each(["reject", "throw"] as const)(
@@ -236,12 +298,41 @@ describe("打字音效控制器", () => {
 
       expect(() => sound.playKey("neutral")).not.toThrow();
       expect(() => sound.playLevelComplete()).not.toThrow();
-      await Promise.resolve();
+      await flushPromises();
 
-      expect(context.resumeCalls).toBe(2);
-      expect(context.oscillators).toHaveLength(4);
+      expect(context.resumeCalls).toBe(failure === "reject" ? 1 : 2);
+      expect(context.oscillators).toHaveLength(0);
     },
   );
+
+  it("resume 等待期间 destroy 后不会播放过期音符", async () => {
+    const context = new FakeAudioContext();
+    context.state = "suspended";
+    context.resumeDeferred = deferred<void>();
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+    sound.playLevelComplete();
+
+    sound.destroy();
+    context.resumeDeferred.resolve(undefined);
+    await flushPromises();
+
+    expect(context.oscillators).toHaveLength(0);
+    expect(context.closeCalls).toBe(1);
+  });
+
+  it("resume 等待期间关闭音效后不会播放过期音符", async () => {
+    const context = new FakeAudioContext();
+    context.state = "suspended";
+    context.resumeDeferred = deferred<void>();
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+    sound.playKey("correct");
+
+    sound.setEnabled(false);
+    context.resumeDeferred.resolve(undefined);
+    await flushPromises();
+
+    expect(context.oscillators).toHaveLength(0);
+  });
 
   it("destroy 只关闭复用上下文一次，之后不再创建或发声", () => {
     const context = new FakeAudioContext();
