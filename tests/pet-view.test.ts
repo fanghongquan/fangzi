@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import type { PetState } from "../src/core/pet";
+import { PET_STAGES } from "../src/data/pets";
+import { renderPetView } from "../src/ui/pet-view";
+
+function petState(stageIndex = 0, completedLevels = 0): PetState {
+  const stage = PET_STAGES[stageIndex]!;
+  const nextStage = PET_STAGES[stageIndex + 1];
+  const remaining = nextStage ? nextStage.threshold - completedLevels : 0;
+
+  return {
+    completedLevels,
+    stage,
+    nextStage,
+    remaining,
+    progressPercent: Math.round((completedLevels / 30) * 100),
+    message: nextStage
+      ? `再过 ${remaining} 关，成长为${nextStage.name}`
+      : "朱雀已经完全觉醒",
+  };
+}
+
+function renderIntoDocument(state: PetState, variant: "large" | "compact" | "avatar") {
+  document.body.innerHTML = renderPetView(state, variant);
+  return document.body.firstElementChild as HTMLElement;
+}
+
+describe("朱雀宠物视图", () => {
+  it("大卡片显示灵蛋阶段、成长文案和零进度", () => {
+    const view = renderIntoDocument(petState(), "large");
+
+    expect(view.tagName).toBe("SECTION");
+    expect(view.classList.contains("pet-view--large")).toBe(true);
+    expect(view.dataset.petStage).toBe("egg");
+    expect(view.getAttribute("style")).toContain("--pet-column: 0");
+    expect(view.getAttribute("style")).toContain("--pet-row: 0");
+    expect(view.getAttribute("style")).toContain("--pet-progress: 0%");
+
+    const art = view.querySelector<HTMLElement>(".pet-art");
+    expect(art?.getAttribute("role")).toBe("img");
+    expect(art?.getAttribute("aria-label")).toBe("带火焰纹样的朱雀灵蛋");
+
+    const copy = view.querySelector(".pet-copy");
+    expect(copy?.querySelector(".pet-kicker")?.textContent).toBe("我的灵宠");
+    expect(copy?.querySelector(".pet-name")?.textContent).toBe("灵蛋");
+    expect(copy?.querySelector(".pet-levels")?.textContent).toBe("已通关 0 / 30 关");
+    expect(copy?.querySelector(".pet-message")?.textContent).toBe(
+      "再过 3 关，成长为裂纹灵蛋",
+    );
+
+    const progress = view.querySelector<HTMLElement>("[role='progressbar']");
+    expect(progress?.getAttribute("aria-label")).toBe("宠物成长进度");
+    expect(progress?.getAttribute("aria-valuemin")).toBe("0");
+    expect(progress?.getAttribute("aria-valuemax")).toBe("30");
+    expect(progress?.getAttribute("aria-valuenow")).toBe("0");
+  });
+
+  it("紧凑卡片沿用可供样式定位的标签结构和中文文案", () => {
+    const view = renderIntoDocument(petState(3, 12), "compact");
+
+    expect(view.tagName).toBe("SECTION");
+    expect(view.classList.contains("pet-view--compact")).toBe(true);
+    expect(view.dataset.petStage).toBe("young-bird");
+    expect(view.getAttribute("style")).toContain("--pet-column: 0");
+    expect(view.getAttribute("style")).toContain("--pet-row: 1");
+    expect(view.getAttribute("style")).toContain("--pet-progress: 40%");
+    expect(view.querySelector(".pet-art[role='img']")?.getAttribute("aria-label")).toBe(
+      "长出火焰尾羽的朱雀雏鸟",
+    );
+    expect(view.querySelector(".pet-copy .pet-kicker")?.textContent).toBe("我的灵宠");
+    expect(view.querySelector(".pet-copy .pet-name")?.textContent).toBe("火羽雏鸟");
+    expect(view.querySelector(".pet-copy .pet-levels")?.textContent).toBe(
+      "已通关 12 / 30 关",
+    );
+    expect(view.querySelector(".pet-copy .pet-message")?.textContent).toBe(
+      "再过 8 关，成长为朱雀少年",
+    );
+    expect(view.querySelector("[role='progressbar']")?.getAttribute("aria-valuenow")).toBe(
+      "12",
+    );
+  });
+
+  it("头像只公布当前宠物的中文名称并隐藏装饰图", () => {
+    const view = renderIntoDocument(petState(), "avatar");
+
+    expect(view.dataset.petStage).toBe("egg");
+    expect(view.classList.contains("pet-view--avatar")).toBe(true);
+    expect(view.getAttribute("aria-label")).toBe("当前宠物：灵蛋");
+    expect(view.getAttribute("style")).toContain("--pet-column: 0");
+    expect(view.getAttribute("style")).toContain("--pet-row: 0");
+    expect(view.getAttribute("style")).toContain("--pet-progress: 0%");
+    expect(view.querySelector(".pet-art")?.getAttribute("aria-hidden")).toBe("true");
+    expect(view.querySelector(".pet-copy")).toBeNull();
+  });
+});
