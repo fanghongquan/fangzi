@@ -1,0 +1,419 @@
+import "./style.css";
+import { applyPinyinKey, evaluateHanziInput } from "./core/input";
+import { pairHanziWithPinyin } from "./core/pinyin";
+import {
+  defaultProgress,
+  parseProgress,
+  recordLevelResult,
+  serializeProgress,
+  updateSound,
+} from "./core/progress";
+import { calculateAccuracy, canPass, starsForAccuracy } from "./core/scoring";
+import { getLevel, getWorld, levels, worlds } from "./data/levels";
+import type { Level, Progress, TypingTask } from "./types";
+
+const STORAGE_KEY = "hanzi-adventure-progress";
+const KEYBOARD_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+export interface TypingApp {
+  renderHome(): void;
+  renderMap(): void;
+  startLevel(levelId: number): void;
+  destroy(): void;
+}
+
+export function createTypingApp(root: HTMLElement, storage: Storage = window.localStorage): TypingApp {
+  let progress: Progress;
+  let storageAvailable = true;
+  let currentLevel: Level | undefined;
+  let taskIndex = 0;
+  let letterIndex = 0;
+  let correctInputs = 0;
+  let totalInputs = 0;
+  let isComposing = false;
+  let levelStartedAt = 0;
+  let lastMode: TypingTask["mode"] | undefined;
+
+  try {
+    progress = parseProgress(storage.getItem(STORAGE_KEY));
+  } catch {
+    progress = defaultProgress();
+    storageAvailable = false;
+  }
+
+  function saveProgress(): void {
+    try {
+      storage.setItem(STORAGE_KEY, serializeProgress(progress));
+    } catch {
+      storageAvailable = false;
+    }
+  }
+
+  function totalStars(): number {
+    return Object.values(progress.levels).reduce((sum, record) => sum + record.stars, 0);
+  }
+
+  function renderHome(): void {
+    currentLevel = undefined;
+    const hasProgress = progress.unlockedLevel > 1 || Object.keys(progress.levels).length > 0;
+    root.innerHTML = `
+      <section class="screen home-screen">
+        <div class="leaf leaf-a" aria-hidden="true">🍃</div>
+        <div class="leaf leaf-b" aria-hidden="true">🌿</div>
+        <header class="home-hero">
+          <div class="brand-stamp" aria-hidden="true"><span>🐼</span></div>
+          <p class="eyebrow">一年级 · 拼音与汉字</p>
+          <h1>中文打字<br><em>大冒险</em></h1>
+          <p class="home-copy">和动物伙伴一起认识汉字、找到拼音字母</p>
+        </header>
+        <div class="trail-preview" aria-hidden="true">
+          <span class="trail-line"></span>
+          <span class="trail-stop stop-one">🌲</span>
+          <span class="trail-stop stop-two">🌊</span>
+          <span class="trail-stop stop-three">☁️</span>
+          <span class="trail-stop stop-four">❄️</span>
+          <span class="trail-stop stop-five">🚀</span>
+          <span class="paw paw-one">●</span><span class="paw paw-two">●</span><span class="paw paw-three">●</span>
+        </div>
+        <div class="home-actions">
+          <button class="primary-button" data-action="start">
+            <span>${hasProgress ? "继续冒险" : "开始冒险"}</span><b aria-hidden="true">→</b>
+          </button>
+          <button class="sound-button" data-action="sound" aria-label="${progress.sound ? "关闭声音" : "打开声音"}">
+            ${progress.sound ? "🔊 声音已开" : "🔇 声音已关"}
+          </button>
+        </div>
+        <footer class="home-footer">
+          <span>⭐ 已收集 ${totalStars()} 颗星</span>
+          <span>进度只保存在这台设备</span>
+        </footer>
+      </section>
+    `;
+  }
+
+  function renderMap(): void {
+    currentLevel = undefined;
+    const worldMarkup = worlds
+      .map((world, worldIndex) => {
+        const worldLevels = levels.filter((level) => level.worldId === world.id);
+        const unlocked = worldLevels.some((level) => level.id <= progress.unlockedLevel);
+        return `
+          <article class="world-card ${unlocked ? "" : "world-card--locked"}" data-world="${world.id}" style="--world-color:${world.color}">
+            <div class="world-heading">
+              <span class="world-number">第${worldIndex + 1}站</span>
+              <span class="world-animal" aria-hidden="true">${world.animal}</span>
+              <div><h2>${world.name}</h2><p>${world.description}</p></div>
+            </div>
+            <div class="level-path">
+              ${worldLevels
+                .map((level) => {
+                  const record = progress.levels[String(level.id)];
+                  const locked = level.id > progress.unlockedLevel;
+                  const mode = level.id % 6 === 0 ? "伙伴挑战" : level.tasks[0]?.mode === "pinyin" ? "拼音" : "汉字";
+                  return `
+                    <button class="level-node ${record ? "level-node--done" : ""}" data-level="${level.id}" ${locked ? "disabled" : ""} aria-label="第${level.id}关 ${level.title}${locked ? "，尚未解锁" : ""}">
+                      <span class="level-icon">${locked ? "🔒" : level.id % 6 === 0 ? "🏆" : level.id}</span>
+                      <span class="level-name">${escapeHtml(level.title)}</span>
+                      <span class="level-mode">${mode}</span>
+                      <span class="level-stars" aria-label="${record?.stars ?? 0}颗星">${"★".repeat(record?.stars ?? 0)}${"☆".repeat(3 - (record?.stars ?? 0))}</span>
+                    </button>
+                  `;
+                })
+                .join("")}
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+
+    root.innerHTML = `
+      <section class="screen map-screen">
+        <header class="map-header">
+          <button class="icon-button" data-action="home" aria-label="返回首页">←</button>
+          <div><p class="eyebrow">我的探险路线</p><h1>选择一关</h1></div>
+          <div class="star-counter" aria-label="已经收集${totalStars()}颗星">⭐ ${totalStars()}</div>
+        </header>
+        <div class="world-list">${worldMarkup}</div>
+      </section>
+    `;
+  }
+
+  function startLevel(levelId: number): void {
+    const level = getLevel(levelId);
+    if (!level) return;
+    currentLevel = level;
+    taskIndex = 0;
+    letterIndex = 0;
+    correctInputs = 0;
+    totalInputs = 0;
+    isComposing = false;
+    lastMode = undefined;
+    levelStartedAt = performance.now();
+    renderPlay();
+  }
+
+  function currentTask(): TypingTask | undefined {
+    return currentLevel?.tasks[taskIndex];
+  }
+
+  function renderTarget(task: TypingTask): string {
+    return pairHanziWithPinyin(task.hanzi, task.pinyin)
+      .map(
+        (pair) => `
+          <span class="target-unit">
+            <span class="target-pinyin">${escapeHtml(pair.pinyin)}</span>
+            <span class="target-hanzi">${escapeHtml(pair.hanzi)}</span>
+          </span>
+        `,
+      )
+      .join("");
+  }
+
+  function renderKeyboard(answer: string): string {
+    const nextKey = answer[letterIndex]?.toLowerCase();
+    return KEYBOARD_ROWS.map(
+      (row) => `
+        <div class="keyboard-row">
+          ${[...row]
+            .map(
+              (key) => `<span class="key ${key === nextKey ? "key--next" : ""}" data-key="${key}">${key.toUpperCase()}</span>`,
+            )
+            .join("")}
+        </div>
+      `,
+    ).join("");
+  }
+
+  function renderPlay(): void {
+    const level = currentLevel;
+    const task = currentTask();
+    if (!level || !task) return;
+    const world = getWorld(level.worldId);
+    const modeChanged = lastMode !== undefined && lastMode !== task.mode;
+    lastMode = task.mode;
+    const modeLabel = task.mode === "pinyin" ? "直接敲拼音字母" : "切换拼音输入法，打出汉字";
+    const typed = task.mode === "pinyin" ? task.answer.slice(0, letterIndex) : "";
+    const remaining = task.mode === "pinyin" ? task.answer.slice(letterIndex) : "";
+    const accuracy = calculateAccuracy(correctInputs, totalInputs);
+
+    root.innerHTML = `
+      <section class="screen play-screen" style="--world-color:${world?.color ?? "#4e9a64"}">
+        <header class="play-header">
+          <button class="icon-button" data-action="map" aria-label="返回地图">←</button>
+          <div class="level-heading"><span>${world?.animal ?? "🐼"}</span><div><small>第 ${level.id} 关</small><strong>${escapeHtml(level.title)}</strong></div></div>
+          <button class="icon-button" data-action="sound" aria-label="${progress.sound ? "关闭声音" : "打开声音"}">${progress.sound ? "🔊" : "🔇"}</button>
+        </header>
+        <div class="journey-bar" aria-label="本关进度">
+          <span class="journey-fill" style="width:${Math.round((taskIndex / level.tasks.length) * 100)}%"></span>
+          <span class="journey-animal" style="left:clamp(8px, ${Math.round((taskIndex / level.tasks.length) * 100)}%, calc(100% - 34px))">${world?.animal ?? "🐼"}</span>
+        </div>
+        ${modeChanged ? `<div class="mode-change">新的回合！${modeLabel}</div>` : ""}
+        <div class="play-stats">
+          <span data-task-progress>${taskIndex + 1} / ${level.tasks.length}</span>
+          <span>正确率 ${accuracy}%</span>
+        </div>
+        <article class="target-card" data-answer="${escapeHtml(task.answer)}">
+          <p class="mode-label">${modeLabel}</p>
+          <div class="target-word" aria-label="目标词语 ${escapeHtml(task.hanzi)}">${renderTarget(task)}</div>
+          ${task.answer.includes("v") && task.mode === "pinyin" ? '<p class="v-tip">看到 ü 时，请按键盘上的 V</p>' : ""}
+          ${
+            task.mode === "pinyin"
+              ? `<div class="answer-track" aria-label="拼音输入进度"><b>${escapeHtml(typed)}</b><span>${escapeHtml(remaining)}</span></div>`
+              : `<label class="hanzi-input-wrap"><span>在这里输入汉字</span><input data-hanzi-input type="text" inputmode="text" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="输入目标汉字" /></label>`
+          }
+          <p class="feedback" data-feedback>${task.mode === "pinyin" ? "看清拼音，从高亮字母开始" : "选好汉字并上屏后，才会进行判断"}</p>
+        </article>
+        ${task.mode === "pinyin" ? `<div class="screen-keyboard" aria-label="拼音字母键盘">${renderKeyboard(task.answer)}</div>` : '<div class="ime-helper"><span aria-hidden="true">⌨️</span><p><b>先切换到中文输入法</b><br>输入拼音，再选择正确汉字</p></div>'}
+      </section>
+    `;
+
+    const hanziInput = root.querySelector<HTMLInputElement>("[data-hanzi-input]");
+    if (hanziInput) {
+      hanziInput.addEventListener("compositionstart", () => {
+        isComposing = true;
+      });
+      hanziInput.addEventListener("compositionend", () => {
+        isComposing = false;
+        handleHanziInput(hanziInput);
+      });
+      hanziInput.addEventListener("input", () => handleHanziInput(hanziInput));
+      hanziInput.focus();
+    }
+  }
+
+  function showError(message: string): void {
+    const card = root.querySelector(".target-card");
+    const feedback = root.querySelector<HTMLElement>("[data-feedback]");
+    card?.classList.remove("is-error");
+    void (card as HTMLElement | null)?.offsetWidth;
+    card?.classList.add("is-error");
+    if (feedback) feedback.textContent = message;
+    playTone(false);
+  }
+
+  function handleKeydown(event: KeyboardEvent): void {
+    const task = currentTask();
+    if (!currentLevel || !task || task.mode !== "pinyin") return;
+    if (event.key === "Escape") {
+      renderMap();
+      return;
+    }
+    const result = applyPinyinKey(task.answer, letterIndex, event.key);
+    if (result.ignored) return;
+    event.preventDefault();
+    totalInputs += 1;
+    if (!result.correct) {
+      showError(`再找一找，下一个字母是 ${task.answer[letterIndex]?.toUpperCase() ?? ""}`);
+      return;
+    }
+    correctInputs += 1;
+    letterIndex = result.index;
+    playTone(true);
+    if (letterIndex >= task.answer.length) completeTask();
+    else renderPlay();
+  }
+
+  function handleHanziInput(input: HTMLInputElement): void {
+    const task = currentTask();
+    if (!currentLevel || !task || task.mode !== "hanzi") return;
+    const result = evaluateHanziInput(input.value.trim(), task.hanzi, isComposing);
+    if (result.status === "composing" || result.status === "pending") return;
+    if (result.status === "incorrect") {
+      totalInputs += 1;
+      showError("这个字还不对，看看上面的目标再试一次");
+      input.value = "";
+      input.focus();
+      return;
+    }
+    correctInputs += [...task.hanzi].length;
+    totalInputs += [...task.hanzi].length;
+    playTone(true);
+    completeTask();
+  }
+
+  function completeTask(): void {
+    taskIndex += 1;
+    letterIndex = 0;
+    isComposing = false;
+    if (!currentLevel || taskIndex >= currentLevel.tasks.length) {
+      finishLevel();
+      return;
+    }
+    renderPlay();
+  }
+
+  function finishLevel(): void {
+    const level = currentLevel;
+    if (!level) return;
+    const accuracy = calculateAccuracy(correctInputs, totalInputs);
+    const stars = starsForAccuracy(accuracy);
+    const passed = canPass(accuracy);
+    const elapsedSeconds = Math.max(1, Math.round((performance.now() - levelStartedAt) / 1000));
+    if (passed) {
+      progress = recordLevelResult(progress, level.id, stars, accuracy);
+      saveProgress();
+    }
+    const world = getWorld(level.worldId);
+    root.innerHTML = `
+      <section class="screen result-screen">
+        <div class="result-burst" aria-hidden="true">${passed ? "🎉" : "🌱"}</div>
+        <p class="eyebrow">第 ${level.id} 关 · ${escapeHtml(level.title)}</p>
+        <h1>${passed ? "闯关成功" : "再试一次"}</h1>
+        <div class="result-animal" aria-hidden="true">${world?.animal ?? "🐼"}</div>
+        <div class="result-stars" aria-label="获得${stars}颗星">${"★".repeat(stars)}${"☆".repeat(3 - stars)}</div>
+        <p class="result-message">${passed ? "你认真地完成了这一段旅程！" : "慢一点、看清拼音，就会越来越熟练。"}</p>
+        <div class="result-data">
+          <div><b>${accuracy}%</b><span>正确率</span></div>
+          <div><b>${level.tasks.length}</b><span>完成词语</span></div>
+          <div><b>${elapsedSeconds}秒</b><span>本次用时</span></div>
+        </div>
+        ${!storageAvailable ? '<p class="save-warning">浏览器未能保存进度，本次仍可继续游玩。</p>' : ""}
+        <div class="result-actions">
+          ${passed && level.id < levels.length ? '<button class="primary-button" data-action="next">下一关 <b>→</b></button>' : ""}
+          <button class="secondary-button" data-action="replay">再玩一次</button>
+          <button class="text-button" data-action="map">返回地图</button>
+        </div>
+      </section>
+    `;
+  }
+
+  function playTone(correct: boolean): void {
+    if (!progress.sound) return;
+    const AudioContextClass = window.AudioContext;
+    if (!AudioContextClass) return;
+    try {
+      const context = new AudioContextClass();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = correct ? "sine" : "triangle";
+      oscillator.frequency.value = correct ? 660 : 220;
+      gain.gain.setValueAtTime(0.045, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.09);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.1);
+      oscillator.addEventListener("ended", () => void context.close());
+    } catch {
+      // 音频是可选反馈，不支持时静默继续。
+    }
+  }
+
+  function handleClick(event: MouseEvent): void {
+    const target = (event.target as HTMLElement).closest<HTMLElement>("button");
+    if (!target || target.hasAttribute("disabled")) return;
+    const levelId = Number(target.dataset.level);
+    if (Number.isInteger(levelId) && levelId > 0) {
+      startLevel(levelId);
+      return;
+    }
+
+    switch (target.dataset.action) {
+      case "start":
+      case "map":
+        renderMap();
+        break;
+      case "home":
+        renderHome();
+        break;
+      case "replay":
+        if (currentLevel) startLevel(currentLevel.id);
+        break;
+      case "next":
+        if (currentLevel) startLevel(Math.min(levels.length, currentLevel.id + 1));
+        break;
+      case "sound":
+        progress = updateSound(progress, !progress.sound);
+        saveProgress();
+        if (currentLevel) renderPlay();
+        else renderHome();
+        break;
+    }
+  }
+
+  root.addEventListener("click", handleClick);
+  window.addEventListener("keydown", handleKeydown);
+  renderHome();
+
+  return {
+    renderHome,
+    renderMap,
+    startLevel,
+    destroy() {
+      root.removeEventListener("click", handleClick);
+      window.removeEventListener("keydown", handleKeydown);
+    },
+  };
+}
+
+const root = document.querySelector<HTMLElement>("#app");
+if (root) createTypingApp(root);
