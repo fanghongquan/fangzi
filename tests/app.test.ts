@@ -566,11 +566,13 @@ describe("打字声音反馈", () => {
     expect(sound.playKey).toHaveBeenCalledWith("correct");
   });
 
-  it("按钮上的回车冒泡不发声，按钮点击仍只走自身动作", () => {
+  it("按钮上的回车和空格冒泡不发声，按钮点击仍只走自身动作", () => {
     app!.startLevel(1);
     const mapButton = document.querySelector<HTMLButtonElement>("[data-action='map']")!;
 
-    mapButton.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+    for (const key of ["Enter", " "]) {
+      mapButton.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key }));
+    }
 
     expect(sound.playKey).not.toHaveBeenCalled();
     expect(document.querySelector(".play-screen")).not.toBeNull();
@@ -580,14 +582,16 @@ describe("打字声音反馈", () => {
     expect(document.querySelector(".map-screen")).not.toBeNull();
   });
 
-  it("屏幕字母按钮及其子元素的回车冒泡不会和点击反馈双响", () => {
+  it("屏幕字母按钮及其子元素的回车和空格冒泡不会和点击反馈双响", () => {
     app!.startLevel(1);
     const keyButton = document.querySelector<HTMLButtonElement>(".key--next")!;
     const child = document.createElement("span");
     keyButton.append(child);
 
-    keyButton.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
-    child.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+    for (const key of ["Enter", " "]) {
+      keyButton.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key }));
+      child.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key }));
+    }
 
     expect(sound.playKey).not.toHaveBeenCalled();
     expect(document.querySelector(".answer-track b")?.textContent).toBe("");
@@ -595,6 +599,44 @@ describe("打字声音反馈", () => {
     keyButton.click();
     expect(sound.playKey).toHaveBeenCalledTimes(1);
     expect(sound.playKey).toHaveBeenCalledWith("correct");
+  });
+
+  it("错误屏幕键获得焦点后，物理字母仍推进拼音并只发一次正确音", () => {
+    app!.startLevel(1);
+    const wrongKeyButton = document.querySelector<HTMLButtonElement>("[data-key='a']")!;
+    wrongKeyButton.focus();
+
+    wrongKeyButton.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "m" }));
+
+    expect(document.querySelector(".answer-track b")?.textContent).toBe("m");
+    expect(sound.playKey).toHaveBeenCalledTimes(1);
+    expect(sound.playKey).toHaveBeenCalledWith("correct");
+  });
+
+  it("屏幕键获得焦点后 Backspace 仍走物理打字中性反馈", () => {
+    app!.startLevel(1);
+    const keyButton = document.querySelector<HTMLButtonElement>("[data-key='a']")!;
+    keyButton.focus();
+
+    keyButton.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Backspace" }));
+
+    expect(document.querySelector(".answer-track b")?.textContent).toBe("");
+    expect(sound.playKey).toHaveBeenCalledTimes(1);
+    expect(sound.playKey).toHaveBeenCalledWith("neutral");
+  });
+
+  it.each([
+    ["返回", "[data-action='map']"],
+    ["声音", "[data-action='sound']"],
+  ])("%s按钮获得焦点后 Escape 仍返回地图且不发声", (_label, selector) => {
+    app!.startLevel(1);
+    const button = document.querySelector<HTMLButtonElement>(selector)!;
+    button.focus();
+
+    button.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
+
+    expect(document.querySelector(".map-screen")).not.toBeNull();
+    expect(sound.playKey).not.toHaveBeenCalled();
   });
 
   it("汉字模式只给可发声物理键播放中性反馈", () => {

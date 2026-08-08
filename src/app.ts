@@ -372,12 +372,18 @@ export function createTypingApp(
   }
 
   function handleKeydown(event: KeyboardEvent): void {
-    if (event.target instanceof Element && event.target.closest("button")) return;
-    if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.key === "Escape") {
       renderMap();
       return;
     }
+    if (
+      event.target instanceof Element
+      && event.target.closest("button")
+      && (event.key === "Enter" || event.key === " ")
+    ) {
+      return;
+    }
+    if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
     const task = currentTask();
     if (!currentLevel || !task) return;
     if (handlePinyinKey(event.key)) {
