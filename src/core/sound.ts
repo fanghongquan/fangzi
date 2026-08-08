@@ -12,6 +12,7 @@ type Playback = (context: AudioContext) => void;
 
 interface PendingPlayback {
   readonly context: AudioContext;
+  readonly enqueuedAt: number;
   readonly epoch: number;
   readonly play: Playback;
 }
@@ -24,6 +25,8 @@ const KEY_FREQUENCIES: Readonly<Record<KeySoundKind, number>> = {
 
 const LEVEL_COMPLETE_NOTES = [523.25, 659.25, 783.99] as const;
 const MAX_PENDING_PLAYBACKS = 128;
+const MAX_RESUMED_PLAYBACKS = 32;
+const PENDING_PLAYBACK_TTL_MS = 300;
 
 function defaultAudioContextFactory(): AudioContext | undefined {
   if (typeof window === "undefined" || typeof window.AudioContext !== "function") {
@@ -59,7 +62,12 @@ export function createSoundController(
 
   function enqueuePlayback(audioContext: AudioContext, play: Playback): void {
     if (pendingPlaybacks.length >= MAX_PENDING_PLAYBACKS) pendingPlaybacks.shift();
-    pendingPlaybacks.push({ context: audioContext, epoch: lifecycleEpoch, play });
+    pendingPlaybacks.push({
+      context: audioContext,
+      enqueuedAt: Date.now(),
+      epoch: lifecycleEpoch,
+      play,
+    });
   }
 
   function clearPending(audioContext?: AudioContext): void {
@@ -83,25 +91,53 @@ export function createSoundController(
     return true;
   }
 
+  function preparePendingBatch(audioContext: AudioContext, remaining: number): void {
+    const now = Date.now();
+    for (let index = pendingPlaybacks.length - 1; index >= 0; index -= 1) {
+      const pending = pendingPlaybacks[index]!;
+      if (
+        pending.context === audioContext &&
+        (pending.epoch !== lifecycleEpoch ||
+          now - pending.enqueuedAt > PENDING_PLAYBACK_TTL_MS)
+      ) {
+        pendingPlaybacks.splice(index, 1);
+      }
+    }
+
+    let overflow = pendingPlaybacks.filter(
+      (pending) => pending.context === audioContext,
+    ).length - remaining;
+    for (let index = 0; index < pendingPlaybacks.length && overflow > 0; ) {
+      if (pendingPlaybacks[index]?.context === audioContext) {
+        pendingPlaybacks.splice(index, 1);
+        overflow -= 1;
+      } else {
+        index += 1;
+      }
+    }
+  }
+
   function flushPending(audioContext: AudioContext): void {
     if (flushingContext === audioContext) return;
     flushingContext = audioContext;
+    let remaining = MAX_RESUMED_PLAYBACKS;
 
     try {
-      while (pendingPlaybacks.length > 0) {
-        const pending = pendingPlaybacks.shift()!;
-        if (
-          pending.context !== audioContext ||
-          pending.epoch !== lifecycleEpoch
-        ) {
-          continue;
-        }
+      while (remaining > 0) {
+        preparePendingBatch(audioContext, remaining);
+        const nextIndex = pendingPlaybacks.findIndex(
+          (pending) => pending.context === audioContext,
+        );
+        if (nextIndex < 0) break;
+        const pending = pendingPlaybacks.splice(nextIndex, 1)[0]!;
         if (destroyed || !enabled || context !== audioContext) {
           clearPending(audioContext);
           return;
         }
         pending.play(audioContext);
+        remaining -= 1;
       }
+      clearPending(audioContext);
     } finally {
       flushingContext = undefined;
     }
@@ -129,7 +165,7 @@ export function createSoundController(
         }
 
         try {
-          if (audioContext.state !== "running") {
+          if (String(audioContext.state) !== "running") {
             clearPending(audioContext);
             return;
           }
@@ -160,7 +196,8 @@ export function createSoundController(
     }
 
     try {
-      if (audioContext.state === "suspended") {
+      const state = String(audioContext.state);
+      if (state === "suspended" || state === "interrupted") {
         enqueuePlayback(audioContext, play);
         resumeThenPlay(audioContext);
         return;

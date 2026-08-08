@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createSoundController,
   type KeySoundKind,
@@ -62,7 +62,7 @@ class FakeAudioContext {
   readonly destination = { kind: "destination" };
   readonly oscillators: FakeOscillator[] = [];
   readonly gains: FakeGain[] = [];
-  state: AudioContextState = "running";
+  state: AudioContextState | "interrupted" = "running";
   currentTimeValue = 10;
   currentTimeStep = 0;
   currentTimeReads = 0;
@@ -179,6 +179,8 @@ function noteFrequencies(context: FakeAudioContext): number[] {
 }
 
 describe("打字音效控制器", () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it("首次发声时才创建并在后续发声中复用音频上下文", () => {
     const context = new FakeAudioContext();
     const { factory, calls } = fakeFactory(context);
@@ -320,23 +322,76 @@ describe("打字音效控制器", () => {
     expect(noteFrequencies(context)).toEqual([440, 260, 330]);
   });
 
-  it("resume 队列最多保留最后 128 个语义播放请求", async () => {
+  it("resume 成功后最多播放最新 32 个请求且保持 FIFO", async () => {
+    const context = new FakeAudioContext();
+    context.state = "suspended";
+    context.resumeDeferred = deferred<void>();
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+
+    for (let index = 0; index < 98; index += 1) sound.playKey("correct");
+    for (let index = 0; index < 16; index += 1) sound.playKey("neutral");
+    for (let index = 0; index < 16; index += 1) sound.playKey("wrong");
+
+    expect(context.resumeCalls).toBe(1);
+    context.resumeDeferred.resolve(undefined);
+    await flushPromises();
+
+    expect(noteFrequencies(context)).toEqual([
+      ...Array<number>(16).fill(330),
+      ...Array<number>(16).fill(260),
+    ]);
+  });
+
+  it("resume 成功时丢弃超过 300ms 的请求并保留新请求", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
     const context = new FakeAudioContext();
     context.state = "suspended";
     context.resumeDeferred = deferred<void>();
     const sound = createSoundController(true, () => context as unknown as AudioContext);
 
     sound.playKey("correct");
-    sound.playKey("correct");
-    for (let index = 0; index < 128; index += 1) sound.playKey("neutral");
-
-    expect(context.resumeCalls).toBe(1);
+    now.mockReturnValue(1_301);
+    sound.playKey("neutral");
     context.resumeDeferred.resolve(undefined);
     await flushPromises();
 
-    expect(context.oscillators).toHaveLength(128);
-    expect(noteFrequencies(context).every((frequency) => frequency === 330)).toBe(true);
+    expect(noteFrequencies(context)).toEqual([330]);
   });
+
+  it("interrupted 上下文恢复成功前不播放，成功后播放整批", async () => {
+    const context = new FakeAudioContext();
+    context.state = "interrupted";
+    context.resumeDeferred = deferred<void>();
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+
+    sound.playKey("correct");
+    sound.playLevelComplete();
+
+    expect(context.resumeCalls).toBe(1);
+    expect(context.oscillators).toHaveLength(0);
+
+    context.resumeDeferred.resolve(undefined);
+    await flushPromises();
+
+    expect(noteFrequencies(context)).toEqual([440, 523.25, 659.25, 783.99]);
+  });
+
+  it.each(["reject", "throw"] as const)(
+    "interrupted 上下文 resume() %s 时丢弃整批音效",
+    async (failure) => {
+      const context = new FakeAudioContext();
+      context.state = "interrupted";
+      context.resumeFailure = failure;
+      const sound = createSoundController(true, () => context as unknown as AudioContext);
+
+      expect(() => sound.playKey("correct")).not.toThrow();
+      expect(() => sound.playLevelComplete()).not.toThrow();
+      await flushPromises();
+
+      expect(context.resumeCalls).toBe(failure === "reject" ? 1 : 2);
+      expect(context.oscillators).toHaveLength(0);
+    },
+  );
 
   it.each(["reject", "throw"] as const)(
     "resume() %s 时键音和过关音均静默降级",
