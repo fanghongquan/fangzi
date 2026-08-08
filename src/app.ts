@@ -1,5 +1,6 @@
 import "./style.css";
 import { applyPinyinKey, evaluateHanziInput } from "./core/input";
+import { getPetState } from "./core/pet";
 import { pairHanziWithPinyin } from "./core/pinyin";
 import {
   defaultProgress,
@@ -11,6 +12,7 @@ import {
 import { calculateAccuracy, canPass, starsForAccuracy } from "./core/scoring";
 import { getLevel, getWorld, levels, worlds } from "./data/levels";
 import type { Level, Progress, TypingTask } from "./types";
+import { renderPetView } from "./ui/pet-view";
 
 const STORAGE_KEY = "hanzi-adventure-progress";
 const KEYBOARD_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
@@ -71,6 +73,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     resetPageScroll();
     currentLevel = undefined;
     const hasProgress = progress.unlockedLevel > 1 || Object.keys(progress.levels).length > 0;
+    const pet = getPetState(progress);
     root.innerHTML = `
       <section class="screen home-screen">
         <div class="leaf leaf-a" aria-hidden="true">🍃</div>
@@ -81,15 +84,16 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
           <h1>中文打字<br><em>大冒险</em></h1>
           <p class="home-copy">和动物伙伴一起认识汉字、找到拼音字母</p>
         </header>
-        <div class="trail-preview" aria-hidden="true">
-          <span class="trail-line"></span>
-          <span class="trail-stop stop-one">🌲</span>
-          <span class="trail-stop stop-two">🌊</span>
-          <span class="trail-stop stop-three">☁️</span>
-          <span class="trail-stop stop-four">❄️</span>
-          <span class="trail-stop stop-five">🚀</span>
-          <span class="paw paw-one">●</span><span class="paw paw-two">●</span><span class="paw paw-three">●</span>
-        </div>
+        <aside class="pet-den">
+          ${renderPetView(pet, "large")}
+          <div class="pet-world-marks" aria-label="五个冒险世界">
+            <span title="森林世界">🌲</span>
+            <span title="海洋世界">🌊</span>
+            <span title="天空世界">☁️</span>
+            <span title="冰雪世界">❄️</span>
+            <span title="太空世界">🚀</span>
+          </div>
+        </aside>
         <div class="home-actions">
           <button class="primary-button" data-action="start">
             <span>${hasProgress ? "继续冒险" : "开始冒险"}</span><b aria-hidden="true">→</b>
@@ -109,6 +113,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
   function renderMap(): void {
     resetPageScroll();
     currentLevel = undefined;
+    const current = getPetState(progress);
     const worldMarkup = worlds
       .map((world, worldIndex) => {
         const worldLevels = levels.filter((level) => level.worldId === world.id);
@@ -149,6 +154,7 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
           <div><p class="eyebrow">我的探险路线</p><h1>选择一关</h1></div>
           <div class="star-counter" aria-label="已经收集${totalStars()}颗星">⭐ ${totalStars()}</div>
         </header>
+        ${renderPetView(current, "compact")}
         <div class="world-list">${worldMarkup}</div>
       </section>
     `;
@@ -212,12 +218,13 @@ export function createTypingApp(root: HTMLElement, storage: Storage = window.loc
     const typed = task.mode === "pinyin" ? task.answer.slice(0, letterIndex) : "";
     const remaining = task.mode === "pinyin" ? task.answer.slice(letterIndex) : "";
     const accuracy = calculateAccuracy(correctInputs, totalInputs);
+    const pet = getPetState(progress);
 
     root.innerHTML = `
       <section class="screen play-screen" style="--world-color:${world?.color ?? "#4e9a64"}">
         <header class="play-header">
           <button class="icon-button" data-action="map" aria-label="返回地图">←</button>
-          <div class="level-heading"><span>${world?.animal ?? "🐼"}</span><div><small>第 ${level.id} 关</small><strong>${escapeHtml(level.title)}</strong></div></div>
+          <div class="level-heading">${renderPetView(pet, "avatar")}<div><small>第 ${level.id} 关</small><strong>${escapeHtml(level.title)}</strong></div></div>
           <button class="icon-button" data-action="sound" aria-label="${progress.sound ? "关闭声音" : "打开声音"}">${progress.sound ? "🔊" : "🔇"}</button>
         </header>
         <div class="journey-bar" aria-label="本关进度">

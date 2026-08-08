@@ -22,12 +22,22 @@ describe("中文打字大冒险页面", () => {
     );
   });
 
+  it("新进度在首页展示灵蛋宠物卡", () => {
+    app.renderHome();
+    expect(document.querySelector(".home-screen [data-pet-stage='egg']")).not.toBeNull();
+  });
+
   it("地图包含五个世界和三十关，未解锁关卡不可点击", () => {
     app.renderMap();
     expect(document.querySelectorAll("[data-world]")).toHaveLength(5);
     expect(document.querySelectorAll("[data-level]")).toHaveLength(30);
     expect(document.querySelector<HTMLButtonElement>("[data-level='1']")?.disabled).toBe(false);
     expect(document.querySelector<HTMLButtonElement>("[data-level='2']")?.disabled).toBe(true);
+  });
+
+  it("新进度在地图展示灵蛋紧凑卡", () => {
+    app.renderMap();
+    expect(document.querySelector(".map-screen .pet-view--compact[data-pet-stage='egg']")).not.toBeNull();
   });
 
   it("首关逐字显示带声调拼音并高亮下一个字母", () => {
@@ -37,6 +47,11 @@ describe("中文打字大冒险页面", () => {
     expect(document.querySelector(".key--next")?.textContent).toBe("M");
     expect(document.querySelector(".key--next")?.tagName).toBe("BUTTON");
     expect(document.body.textContent).toContain("直接敲拼音字母");
+  });
+
+  it("新进度在游戏标题展示当前灵蛋头像", () => {
+    app.startLevel(1);
+    expect(document.querySelector(".play-screen .level-heading [role='img'][aria-label='当前宠物：灵蛋']")).not.toBeNull();
   });
 
   it("手机和平板可以点按屏幕键盘完成拼音输入", () => {
