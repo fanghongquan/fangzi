@@ -1,0 +1,256 @@
+import { describe, expect, it } from "vitest";
+import {
+  createSoundController,
+  type KeySoundKind,
+} from "../src/core/sound";
+
+interface ValueEvent {
+  readonly method: "set" | "linear" | "exponential";
+  readonly value: number;
+  readonly time: number;
+}
+
+class FakeAudioParam {
+  readonly events: ValueEvent[] = [];
+
+  setValueAtTime(value: number, time: number): void {
+    this.events.push({ method: "set", value, time });
+  }
+
+  linearRampToValueAtTime(value: number, time: number): void {
+    this.events.push({ method: "linear", value, time });
+  }
+
+  exponentialRampToValueAtTime(value: number, time: number): void {
+    this.events.push({ method: "exponential", value, time });
+  }
+}
+
+class FakeOscillator {
+  readonly frequency = new FakeAudioParam();
+  type: OscillatorType = "sine";
+  readonly starts: number[] = [];
+  readonly stops: number[] = [];
+  connectedTo?: unknown;
+
+  connect(destination: unknown): void {
+    this.connectedTo = destination;
+  }
+
+  start(time = 0): void {
+    this.starts.push(time);
+  }
+
+  stop(time = 0): void {
+    this.stops.push(time);
+  }
+}
+
+class FakeGain {
+  readonly gain = new FakeAudioParam();
+  connectedTo?: unknown;
+
+  connect(destination: unknown): void {
+    this.connectedTo = destination;
+  }
+}
+
+class FakeAudioContext {
+  readonly currentTime = 10;
+  readonly destination = { kind: "destination" };
+  readonly oscillators: FakeOscillator[] = [];
+  readonly gains: FakeGain[] = [];
+  state: AudioContextState = "running";
+  resumeCalls = 0;
+  closeCalls = 0;
+  throwOnCreateOscillator = false;
+  throwOnCreateGain = false;
+
+  createOscillator(): OscillatorNode {
+    if (this.throwOnCreateOscillator) throw new Error("oscillator unavailable");
+    const oscillator = new FakeOscillator();
+    this.oscillators.push(oscillator);
+    return oscillator as unknown as OscillatorNode;
+  }
+
+  createGain(): GainNode {
+    if (this.throwOnCreateGain) throw new Error("gain unavailable");
+    const gain = new FakeGain();
+    this.gains.push(gain);
+    return gain as unknown as GainNode;
+  }
+
+  resume(): Promise<void> {
+    this.resumeCalls += 1;
+    this.state = "running";
+    return Promise.resolve();
+  }
+
+  close(): Promise<void> {
+    this.closeCalls += 1;
+    this.state = "closed";
+    return Promise.resolve();
+  }
+}
+
+function fakeFactory(context: FakeAudioContext): {
+  readonly factory: () => AudioContext;
+  readonly calls: () => number;
+} {
+  let calls = 0;
+  return {
+    factory: () => {
+      calls += 1;
+      return context as unknown as AudioContext;
+    },
+    calls: () => calls,
+  };
+}
+
+function noteFrequencies(context: FakeAudioContext): number[] {
+  return context.oscillators.map(
+    (oscillator) => oscillator.frequency.events[0]?.value ?? Number.NaN,
+  );
+}
+
+describe("打字音效控制器", () => {
+  it("首次发声时才创建并在后续发声中复用音频上下文", () => {
+    const context = new FakeAudioContext();
+    const { factory, calls } = fakeFactory(context);
+    const sound = createSoundController(true, factory);
+
+    expect(calls()).toBe(0);
+
+    sound.playKey("correct");
+    sound.playKey("neutral");
+
+    expect(calls()).toBe(1);
+    expect(context.oscillators).toHaveLength(2);
+  });
+
+  it.each<[KeySoundKind, number]>([
+    ["correct", 440],
+    ["wrong", 260],
+    ["neutral", 330],
+  ])("为 %s 键音播放柔和且可区分的 %iHz 短音", (kind, frequency) => {
+    const context = new FakeAudioContext();
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+
+    sound.playKey(kind);
+
+    const oscillator = context.oscillators[0]!;
+    const gain = context.gains[0]!;
+    expect(oscillator.frequency.events[0]).toEqual({
+      method: "set",
+      value: frequency,
+      time: 10,
+    });
+    expect(oscillator.starts).toEqual([10]);
+    expect(oscillator.stops[0]! - oscillator.starts[0]!).toBeCloseTo(0.04, 5);
+    expect(oscillator.connectedTo).toBe(gain);
+    expect(gain.connectedTo).toBe(context.destination);
+    expect(Math.max(...gain.gain.events.map((event) => event.value))).toBeLessThanOrEqual(0.06);
+    expect(gain.gain.events.at(-1)?.value).toBeLessThanOrEqual(0.001);
+  });
+
+  it("按 0.07 秒间隔播放 C5-E5-G5 三音过关提示", () => {
+    const context = new FakeAudioContext();
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+
+    sound.playLevelComplete();
+
+    expect(noteFrequencies(context)).toEqual([523.25, 659.25, 783.99]);
+    expect(context.oscillators.map((oscillator) => oscillator.starts[0])).toEqual([
+      10,
+      10.07,
+      10.14,
+    ]);
+    for (const oscillator of context.oscillators) {
+      expect(oscillator.stops[0]! - oscillator.starts[0]!).toBeCloseTo(0.12, 5);
+    }
+  });
+
+  it("静音时不创建或播放，重新开启后恢复发声", () => {
+    const context = new FakeAudioContext();
+    const { factory, calls } = fakeFactory(context);
+    const sound = createSoundController(false, factory);
+
+    sound.playKey("correct");
+    sound.playLevelComplete();
+    expect(calls()).toBe(0);
+
+    sound.setEnabled(true);
+    sound.playKey("correct");
+    expect(calls()).toBe(1);
+    expect(context.oscillators).toHaveLength(1);
+
+    sound.setEnabled(false);
+    sound.playKey("wrong");
+    expect(context.oscillators).toHaveLength(1);
+  });
+
+  it("发声前恢复 suspended 音频上下文", () => {
+    const context = new FakeAudioContext();
+    context.state = "suspended";
+    const sound = createSoundController(true, () => context as unknown as AudioContext);
+
+    sound.playKey("neutral");
+    sound.playLevelComplete();
+
+    expect(context.resumeCalls).toBe(1);
+    expect(context.oscillators).toHaveLength(4);
+  });
+
+  it("destroy 只关闭复用上下文一次，之后不再创建或发声", () => {
+    const context = new FakeAudioContext();
+    const { factory, calls } = fakeFactory(context);
+    const sound = createSoundController(true, factory);
+    sound.playKey("correct");
+
+    sound.destroy();
+    sound.destroy();
+    sound.playKey("wrong");
+
+    expect(context.closeCalls).toBe(1);
+    expect(calls()).toBe(1);
+    expect(context.oscillators).toHaveLength(1);
+  });
+
+  it("工厂不可用或抛错时静默降级", () => {
+    expect(() => {
+      const unavailable = createSoundController(true, () => undefined);
+      unavailable.playKey("correct");
+      unavailable.playLevelComplete();
+      unavailable.destroy();
+    }).not.toThrow();
+
+    expect(() => {
+      const failing = createSoundController(true, () => {
+        throw new Error("audio context unavailable");
+      });
+      failing.playKey("correct");
+      failing.playLevelComplete();
+      failing.destroy();
+    }).not.toThrow();
+  });
+
+  it("音频节点创建失败时静默降级并继续复用上下文", () => {
+    const context = new FakeAudioContext();
+    const { factory, calls } = fakeFactory(context);
+    const sound = createSoundController(true, factory);
+
+    context.throwOnCreateOscillator = true;
+    expect(() => sound.playKey("wrong")).not.toThrow();
+
+    context.throwOnCreateOscillator = false;
+    context.throwOnCreateGain = true;
+    expect(() => sound.playKey("correct")).not.toThrow();
+
+    context.throwOnCreateGain = false;
+    sound.playKey("neutral");
+
+    expect(calls()).toBe(1);
+    expect(context.oscillators).toHaveLength(2);
+    expect(context.gains).toHaveLength(1);
+  });
+});
