@@ -626,7 +626,7 @@ const scienceDiscovery: readonly NewLevelSeed[] = [
     words: [
       phrase("小水滴在玻璃上滚动。", "xiǎo shuǐ dī zài bō li shàng gǔn dòng"),
       phrase("纸飞机迎着气流上升。", "zhǐ fēi jī yíng zhe qì liú shàng shēng"),
-      phrase("温度不同，冰块融化。", "wēn dù bù tóng bīng kuài róng huà"),
+      phrase("温度升高，冰块开始融化。", "wēn dù shēng gāo bīng kuài kāi shǐ róng huà"),
       phrase("我们合作完成小实验。", "wǒ men hé zuò wán chéng xiǎo shí yàn"),
     ],
   },

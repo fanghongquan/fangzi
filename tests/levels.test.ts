@@ -110,6 +110,32 @@ describe("关卡数据", () => {
     }
   });
 
+  it("第七十八关准确描述升温后冰块开始融化", () => {
+    const iceMeltingTask = levels
+      .find((level) => level.id === 78)
+      ?.tasks.find((task) => task.hanzi.includes("冰块"));
+
+    expect(iceMeltingTask).toEqual({
+      hanzi: "温度升高，冰块开始融化。",
+      pinyin: [
+        "wēn",
+        "dù",
+        "shēng",
+        "gāo",
+        "",
+        "bīng",
+        "kuài",
+        "kāi",
+        "shǐ",
+        "róng",
+        "huà",
+        "",
+      ],
+      mode: "pinyin",
+      answer: "wendushenggaobingkuaikaishironghua",
+    });
+  });
+
   it("白虎和玄武关卡各有四个独立且长度合适的目标", () => {
     for (const level of levels.slice(60)) {
       expect(level.tasks).toHaveLength(4);
